@@ -25,6 +25,11 @@ Each folder has its own `README.md` or `DESIGN.md` and `Makefile` or `mk.sh`. No
 - `tools-dl/`: compilers, emulators and libraries, named in each port's documents;
 - `words/` in some ports: made from the lexicon files in `/data` by `tools/words.sh`.
 
+- `common/build/`: made by `common/tools/mklex.cpp` (word graph and leaves, from `/data`) and `common/tools/mkwk.cpp` (tables of the weaker players, which also reads a word feature file that is not here). The ports with a `common` folder of their own want `nerf_NWL23.h` and `nerf_CSW24.h` in its `build/`.
+
+From a fresh clone with these files supplied, the Genesis, Jaguar, Neo Geo and GameCube programs come out byte for byte as in the working folders. The others have not been tried from a clone.
+To do: `magpie-neogeo/build/{CSW24,NWL23}.bank` (the words in the cartridge's banks) have no rule in its Makefile yet.
+
 Some scripts still hold absolute paths of the machine they were written on.
 `collect-ports.sh` copies the sources here from the working folders; it takes only listed kinds of file.
 The letters of the larger tiles come from Inter (SIL Open Font License, `*/dxtiles/Inter-LICENSE.txt`).
