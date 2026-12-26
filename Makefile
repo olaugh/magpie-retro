@@ -25,7 +25,9 @@ S_SOURCES = $(wildcard $(SRC_DIR)/*.s)
 
 # Compiler flags
 # -fno-late-combine-instructions: GCC 15 and 16 make wrong 68000 code with it (PR 123853, PR 125728); tools/gccbug.pl looks at every program linked
-CFLAGS = -m68000 -Wall -O2 -fno-late-combine-instructions -fno-builtin -fshort-enums
+# (compilers before GCC 14 have neither the fault nor the option)
+LATE := $(shell $(CC) -fno-late-combine-instructions -E -x c /dev/null >/dev/null 2>&1 && echo -fno-late-combine-instructions)
+CFLAGS = -m68000 -Wall -O2 $(LATE) -fno-builtin -fshort-enums
 CFLAGS += -I$(INC_DIR)
 CFLAGS += -nostdlib -ffreestanding -fomit-frame-pointer
 
