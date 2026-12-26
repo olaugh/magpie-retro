@@ -1,159 +1,64 @@
-# Scrabble for Sega Genesis
+# MAGPIE on retro machines
 
-> This repository now holds all the MAGPIE ports to old machines: see [`ports/`](ports/README.md). Tools for running historical Scrabble programs are in [`historical/`](historical/README.md). The rest of this page is about the original Genesis engine.
+A crossword game with a strong computer opponent and proper analysis afterwards, written for old consoles and computers. It brings the ideas of [MAGPIE](https://github.com/jvc56/MAGPIE) to them: a full tournament dictionary, a complete search for plays, leave values, and Monte Carlo simulation on the machine itself.
 
-A Scrabble AI for the Sega Genesis/Mega Drive featuring GADDAG-based move
-generation with shadow algorithm pruning. Port of
-[Magpie](https://github.com/jvc56/Magpie) to the 68000.
+<table>
+<tr><td align="center" valign="top" width="33%"><img src="docs/pictures/genesis.png" width="270" alt="MAGPIE on the Sega Genesis"><br>Sega Genesis</td><td align="center" valign="top" width="33%"><img src="docs/pictures/snes.png" width="270" alt="MAGPIE on the Super NES"><br>Super NES</td><td align="center" valign="top" width="33%"><img src="docs/pictures/gameboy.png" width="270" alt="MAGPIE on the Game Boy Color"><br>Game Boy Color</td></tr>
+<tr><td align="center" valign="top" width="33%"><img src="docs/pictures/nes.png" width="270" alt="MAGPIE on the NES"><br>NES</td><td align="center" valign="top" width="33%"><img src="ports/magpie-tg16/pictures/game-dark.png" width="270" alt="MAGPIE on the TurboGrafx-16"><br>TurboGrafx-16</td><td align="center" valign="top" width="33%"><img src="ports/magpie-neogeo/pictures/game-board-large-light-x3.png" width="270" alt="MAGPIE on the Neo Geo"><br>Neo Geo</td></tr>
+<tr><td align="center" valign="top" width="33%"><img src="ports/magpie-jaguar/pictures/heat-map-x3.png" width="270" alt="MAGPIE on the Atari Jaguar"><br>Atari Jaguar</td><td align="center" valign="top" width="33%"><img src="ports/magpie-n64/pictures/turn_3d.png" width="270" alt="MAGPIE on the Nintendo 64"><br>Nintendo 64</td><td align="center" valign="top" width="33%"><img src="ports/magpie-psx/pictures/turn_light.png" width="270" alt="MAGPIE on the PlayStation"><br>PlayStation</td></tr>
+<tr><td align="center" valign="top" width="33%"><img src="ports/magpie-gamecube/pictures/simulation.png" width="270" alt="MAGPIE on the GameCube"><br>GameCube</td><td align="center" valign="top" width="33%"><img src="ports/magpie-dos/pictures/pc5150-CGA320-game-dark.png" width="270" alt="MAGPIE on the IBM PC 5150, CGA"><br>IBM PC 5150, CGA</td><td align="center" valign="top" width="33%"><img src="ports/magpie-dos/pictures/pentium-S1024-sim-dark.png" width="270" alt="MAGPIE on the Pentium MMX, DOS"><br>Pentium MMX, DOS</td></tr>
+<tr><td align="center" valign="top" width="33%"><img src="ports/magpie-68k/pictures/st_highlight_game.png" width="270" alt="MAGPIE on the Atari ST"><br>Atari ST</td><td align="center" valign="top" width="33%"><img src="ports/magpie-68k/pictures/amiga-review-interlaced-light.png" width="270" alt="MAGPIE on the Amiga"><br>Amiga</td><td align="center" valign="top" width="33%"><img src="ports/magpie-psp/pictures/turn.png" width="270" alt="MAGPIE on the PSP (trial)"><br>PSP (trial)</td></tr>
+</table>
 
-## Features
+## What it does
 
-- Full GADDAG-based legal move generation
-- Shadow algorithm for move pruning (~40% anchor cutoff rate)
-- Leave-based equity evaluation
-- AI vs AI gameplay with move history display
-- NWL23 lexicon included
+- **Plays with a full dictionary**, NWL23 or CSW24, and finds every legal play.
+- **Reviews your game**: each turn is graded against the best plays, and can be simulated with win percentages.
+- **Shows heat maps** of where the replies land, on the machines that have the colors or patterns for it.
+- **Plays weaker on purpose**, on most machines: rated opponents who miss words the way people do.
+- **Fits each machine**: gamepad on consoles, keyboard and mouse on computers, light and dark boards, clocks, saved games.
 
-## Hardware Constraints
+Not every port has every feature.
 
-The Sega Genesis has:
-- Motorola 68000 CPU @ 7.67 MHz
-- 64 KB Work RAM
-- 64 KB Video RAM
-- 16 MB address space for ROM
+## The ports
 
-The NWL23 lexicon is ~4.7 MB, fitting within the 16 MB ROM limit.
+| Machine | Folder | State |
+|---|---|---|
+| Sega Genesis | [`magpie-retro/play`](ports/magpie-retro/play) | playable |
+| Super NES | [`magpie-snes`](ports/magpie-snes) | playable |
+| Game Boy (Color) | [`magpie-gameboy`](ports/magpie-gameboy) | playable |
+| NES | [`magpie-nes`](ports/magpie-nes) | playable, behind the others in features |
+| TurboGrafx-16 / PC Engine | [`magpie-tg16`](ports/magpie-tg16) | playable |
+| Neo Geo | [`magpie-neogeo`](ports/magpie-neogeo) | playable |
+| Atari Jaguar | [`magpie-jaguar`](ports/magpie-jaguar) | playable |
+| Nintendo 64 | [`magpie-n64`](ports/magpie-n64) | playable, tiles in 3D |
+| PlayStation | [`magpie-psx`](ports/magpie-psx) | playable, tiles in 3D |
+| GameCube | [`magpie-gamecube`](ports/magpie-gamecube) | playable; the opponent simulates during the game |
+| IBM PC 5150 and Pentium MMX, DOS | [`magpie-dos`](ports/magpie-dos) | playable, Hercules and CGA to 1024 x 768 |
+| Atari ST and Falcon, Amiga | [`magpie-68k`](ports/magpie-68k) | playable |
+| Wii | [`magpie-wii`](ports/magpie-wii) | in progress |
+| Atari Lynx | [`magpie-lynx`](ports/magpie-lynx) | in progress, not playable yet |
+| PSP | [`magpie-psp`](ports/magpie-psp) | trial |
+| Master System, Game Gear | [`magpie-sms`](ports/magpie-sms) | screens only |
+| TI-Nspire CX II | [`magpie-nspire`](ports/magpie-nspire) | parked |
+
+**"Playable" means in an emulator.** A robot plays whole games there and checks the screen and every move. None of the ports has been tried on a real machine yet.
 
 ## Building
 
-### Prerequisites
+The ports are offered as source only, without finished cartridges or discs. [`ports/README.md`](ports/README.md) says what is needed besides this repository (compilers, emulators, word data) and how the folders depend on one another. Each port's `README.md` or `DESIGN.md` has the rest, with measurements and the reasons for its decisions.
 
-- m68k-elf cross-compiler toolchain (gcc, binutils)
-- Native C compiler for test builds
+## What else is here
 
-### Building the ROM
-
-```bash
-make nwl23-shadow    # Build ROM with shadow algorithm
-make nwl23-noshadow  # Build ROM without shadow (for comparison)
-```
-
-Output: `build/nwl23-shadow/scrabble.bin` or `build/nwl23-noshadow/scrabble.bin`
-
-### Native Test Builds
-
-```bash
-make build/batch-nwl23-shadow/test_batch
-make build/batch-nwl23-noshadow/test_batch
-
-# Run comparison test
-./build/batch-nwl23-shadow/test_batch 0 100 > /tmp/shadow.txt
-./build/batch-nwl23-noshadow/test_batch 0 100 > /tmp/noshadow.txt
-diff <(grep -v SHADOW_CUTOFF /tmp/shadow.txt) <(grep -v SHADOW_CUTOFF /tmp/noshadow.txt)
-```
-
-## Project Structure
-
-```
-magpie-genesis/
-├── inc/                 # Header files
-│   ├── scrabble.h       # Core types (Move, Board, Rack, game_event_t)
-│   ├── kwg.h            # KWG/GADDAG lexicon access
-│   ├── klv.h            # KLV leave values
-│   └── anchor.h         # Anchor heap for shadow algorithm
-├── src/
-│   ├── main.c           # Game loop and display
-│   ├── board.c          # Board representation and cross-sets
-│   ├── movegen.c        # GADDAG move generation with shadow pruning
-│   ├── game.c           # Game logic and scoring
-│   ├── klv.c            # Leave value lookup
-│   ├── kwg.c            # Lexicon functions
-│   ├── graphics.c       # VDP graphics
-│   ├── boot.s           # 68000 startup code
-│   └── libc.c           # Minimal libc (memset, memcpy)
-├── data/lexica/         # Lexicon data (checked in)
-│   └── NWL23.kwg        # NWL23 GADDAG (~4.7 MB)
-├── gxtest/              # Headless Genesis emulator test harness (submodule)
-├── tests/gxtest/        # Automated ROM tests
-│   ├── scrabble_test.cpp        # Correctness tests
-│   └── scrabble_profile_test.cpp # CPU cycle profiling
-├── docs/
-│   └── PROFILING.md     # Profiling results and analysis
-├── test_batch.c         # Batch game comparison test (native)
-├── Makefile
-└── linker.ld            # 68000 linker script
-```
-
-## How It Works
-
-### Shadow Algorithm
-
-The shadow algorithm computes an upper bound on the best possible equity from
-each anchor position before doing full move generation. Anchors are processed
-in best-first order using a max-heap, allowing early cutoff when remaining
-anchors cannot beat the current best move.
-
-This provides ~40% reduction in anchors processed with identical move selection.
-
-### GADDAG Move Generation
-
-Uses a GADDAG data structure where each word is stored in multiple orientations.
-For example, "CAT" is stored as C^AT, AC^T, and TAC^ (^ = separator). This
-enables efficient generation of all words through any anchor square.
-
-### Leave Evaluation
-
-Move equity = score × 8 + leave_value, where leave_value comes from a precomputed
-KLV (K Leave Values) table. Values are in eighths of a point for integer math.
-
-## Testing
-
-### Manual Testing
-
-Use a Genesis emulator:
-- [BlastEm](https://www.retrodev.com/blastem/) (recommended)
-- [Genesis Plus GX](https://github.com/ekeeke/Genesis-Plus-GX)
-
-Or test on real hardware with a flash cart.
-
-### Automated Testing with gxtest
-
-The project uses [gxtest](https://github.com/olaugh/gxtest), a headless Genesis
-Plus GX test harness, for automated correctness and performance testing.
-
-```bash
-# Build ROMs first
-make
-
-# Run correctness tests (25 games each for shadow/noshadow, NWL23/CSW24)
-bazel test //tests/gxtest:scrabble_test --test_output=all
-
-# Run CPU cycle profiling (manual test, not in CI)
-bazel test //tests/gxtest:scrabble_profile_test --test_output=all
-```
-
-The correctness tests verify that shadow and noshadow builds produce identical
-game results across multiple random seeds.
-
-### CPU Profiling
-
-The profiler hooks into Genesis Plus GX's native CPU execution to track 68k
-cycles per function. See [docs/PROFILING.md](docs/PROFILING.md) for detailed
-profiling results.
-
-```bash
-# Full profiling (every instruction, ~100s)
-bazel test //tests/gxtest:scrabble_profile_test \
-    --test_filter="ScrabbleProfile.ShadowVsNoShadowParallel" \
-    --test_output=all
-
-# Sampled profiling (1/10, ~16s)
-bazel test //tests/gxtest:scrabble_profile_test \
-    --test_filter="ScrabbleProfile.ShadowVsNoShadowSampled10" \
-    --test_output=all
-```
+| | |
+|---|---|
+| [`ports/common`](ports/common) | the engine, rules, review and simulation that many ports share |
+| [`historical`](historical/README.md) | tools and patches for running old Scrabble engines and games: Crab, Monty, Quackle, Macondo and others. No old software itself |
+| [`docs/GENESIS-ENGINE.md`](docs/GENESIS-ENGINE.md) | the first Genesis engine, where this repository began, with its cycle-counting tests |
+| [web page](https://olaugh.github.io/magpie-retro/) | that first engine playing against itself, in the browser |
 
 ## Credits
 
-- GADDAG algorithm and shadow pruning from [Magpie](https://github.com/jvc56/Magpie)
-- KWG/KLV formats from [Wolges](https://github.com/andy-k/wolges)
+- Algorithms and the original program: [MAGPIE](https://github.com/jvc56/MAGPIE)
+- KWG and KLV formats: [Wolges](https://github.com/andy-k/wolges)
+- Tile letters on the larger screens: [Inter](https://rsms.me/inter/), SIL Open Font License
