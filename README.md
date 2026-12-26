@@ -1,5 +1,7 @@
 # Scrabble for Sega Genesis
 
+> This repository now holds all the MAGPIE ports to old machines: see [`ports/`](ports/README.md). Tools for running historical Scrabble programs are in [`historical/`](historical/README.md). The rest of this page is about the original Genesis engine.
+
 A Scrabble AI for the Sega Genesis/Mega Drive featuring GADDAG-based move
 generation with shadow algorithm pruning. Port of
 [Magpie](https://github.com/jvc56/Magpie) to the 68000.

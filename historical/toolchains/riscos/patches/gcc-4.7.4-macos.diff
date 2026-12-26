@@ -1,0 +1,133 @@
+--- a/gcc/config/arm/arm.c
++++ b/gcc/config/arm/arm.c
+@@ -13850,7 +13850,7 @@
+ const char *
+ vfp_output_fstmd (rtx * operands)
+ {
+-  char pattern[100];
++  char pattern[256];
+   int p;
+   int base;
+   int i;
+@@ -17419,7 +17419,7 @@
+ 	  while (n < 8 && (live_regs_mask & (1 << n)) == 0)
+ 	    n++;
+ 	  frame = offsets->outgoing_args - (offsets->saved_args + saved_regs);
+-	  if (frame && n * 4 >= frame)
++	  if (frame > 0 && n * 4 >= frame)
+ 	    {
+ 	      n = frame / 4;
+ 	      live_regs_mask |= (1 << n) - 1;
+@@ -24941,7 +24941,7 @@
+ const char *
+ arm_output_shift(rtx * operands, int set_flags)
+ {
+-  char pattern[100];
++  char pattern[256];
+   static const char flag_chars[3] = {'?', '.', '!'};
+   const char *shift;
+   HOST_WIDE_INT val;
+--- a/gcc/config/arm/arm.md
++++ b/gcc/config/arm/arm.md
+@@ -10854,7 +10854,7 @@
+     else
+       {
+ 	int i;
+-	char pattern[100];
++	char pattern[256];
+ 
+ 	if (TARGET_ARM)
+ 	    strcpy (pattern, \"stm%(fd%)\\t%m0!, {%1\");
+@@ -10900,7 +10900,7 @@
+   "TARGET_32BIT && TARGET_HARD_FLOAT && TARGET_FPA"
+   "*
+   {
+-    char pattern[100];
++    char pattern[256];
+ 
+     sprintf (pattern, \"sfm%%(fd%%)\\t%%1, %d, [%%m0]!\", XVECLEN (operands[2], 0));
+     output_asm_insn (pattern, operands);
+--- a/gcc/config/arm/riscos.c
++++ b/gcc/config/arm/riscos.c
+@@ -20,6 +20,8 @@
+ <http://www.gnu.org/licenses/>.  */
+ 
+ 
++#include <netinet/in.h>
++#include <netdb.h>
+ #include "config.h"
+ #include "system.h"
+ #include "coretypes.h"
+--- a/gcc/config.host
++++ b/gcc/config.host
+@@ -94,8 +94,8 @@
+ case ${host} in
+   *-darwin*)
+     # Generic darwin host support.
+-    out_host_hook_obj=host-darwin.o
+-    host_xmake_file="${host_xmake_file} x-darwin"
++    out_host_hook_obj=host-default.o
++    :
+     ;;
+ esac
+ 
+--- a/gcc/expr.c
++++ b/gcc/expr.c
+@@ -123,7 +123,7 @@
+   int reverse;
+ };
+ 
+-static void move_by_pieces_1 (rtx (*) (rtx, ...), enum machine_mode,
++static void move_by_pieces_1 (rtx (*) (), enum machine_mode,
+ 			      struct move_by_pieces_d *);
+ static bool block_move_libcall_safe_for_call_parm (void);
+ static bool emit_block_move_via_movmem (rtx, rtx, rtx, unsigned, unsigned, HOST_WIDE_INT);
+@@ -132,7 +132,7 @@
+ static rtx clear_by_pieces_1 (void *, HOST_WIDE_INT, enum machine_mode);
+ static void clear_by_pieces (rtx, unsigned HOST_WIDE_INT, unsigned int);
+ static void store_by_pieces_1 (struct store_by_pieces_d *, unsigned int);
+-static void store_by_pieces_2 (rtx (*) (rtx, ...), enum machine_mode,
++static void store_by_pieces_2 (rtx (*) (), enum machine_mode,
+ 			       struct store_by_pieces_d *);
+ static tree clear_storage_libcall_fn (int);
+ static rtx compress_float_constant (rtx, rtx);
+@@ -1047,7 +1047,7 @@
+    to make a move insn for that mode.  DATA has all the other info.  */
+ 
+ static void
+-move_by_pieces_1 (rtx (*genfun) (rtx, ...), enum machine_mode mode,
++move_by_pieces_1 (rtx (*genfun) (), enum machine_mode mode,
+ 		  struct move_by_pieces_d *data)
+ {
+   unsigned int size = GET_MODE_SIZE (mode);
+@@ -2608,7 +2608,7 @@
+    to make a move insn for that mode.  DATA has all the other info.  */
+ 
+ static void
+-store_by_pieces_2 (rtx (*genfun) (rtx, ...), enum machine_mode mode,
++store_by_pieces_2 (rtx (*genfun) (), enum machine_mode mode,
+ 		   struct store_by_pieces_d *data)
+ {
+   unsigned int size = GET_MODE_SIZE (mode);
+--- a/gcc/recog.h
++++ b/gcc/recog.h
+@@ -257,7 +257,7 @@
+ 
+ typedef int (*insn_operand_predicate_fn) (rtx, enum machine_mode);
+ typedef const char * (*insn_output_fn) (rtx *, rtx);
+-typedef rtx (*insn_gen_fn) (rtx, ...);
++typedef rtx (*insn_gen_fn) ();
+ 
+ struct insn_operand_data
+ {
+--- a/libcpp/configure
++++ b/libcpp/configure
+@@ -7369,7 +7369,7 @@
+ 
+ case $target in
+ 	alpha*-*-* | \
+-	arm*-*-*eabi* | \
++	arm*-*-*eabi* | arm*-*-riscos | \
+ 	arm*-*-rtems[.0-9]* | \
+ 	arm*-*-symbianelf* | \
+ 	x86_64-*-* | \

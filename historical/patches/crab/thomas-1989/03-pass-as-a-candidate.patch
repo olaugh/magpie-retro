@@ -1,0 +1,41 @@
+Label D. Reason: documented that the program could pass to keep its rack. A pass is worth the leave of the whole rack.
+--- src-1.3/manager.c	2026-12-25 00:01:11
++++ thomas-1989/manager.c	2026-12-25 00:24:56
+@@ -87,18 +87,18 @@
+             j;
+     char    saverack[28];
+ 
+-    bestmove.value = -1000;
+     for (i = 0; i < 28; ++i)
+ 	saverack[i] = rack[i];
+     for (i = 0; i < 28; ++i)
+ 	rack[i] = yourrack[i];
++    startsearch (yourscore, myscore);
+     if (afill[8][8]) {
+ 	putp (acheck, afill, atrans);
+ 	putp (dcheck, dfill, dtrans);
+     }
+     else
+ 	firstmove ();
+-    if (bestmove.value > -1000) {
++    if (bestmove.word[0]) {
+ 	for (w = bestmove.word; *w; w++)
+ 	    if (BLANKBIT & (*w))
+ 		rack[BLANK]--;
+@@ -124,14 +124,14 @@
+     char   *w;
+     computechecks (dfill, acheck, atrans);
+     computechecks (afill, dcheck, dtrans);
+-    bestmove.value = -1000;
++    startsearch (myscore, yourscore);
+     if (afill[8][8]) {
+ 	putp (acheck, afill, atrans);
+ 	putp (dcheck, dfill, dtrans);
+     }
+     else
+ 	firstmove ();
+-    if (bestmove.value > -1000) {
++    if (bestmove.word[0]) {
+ 	for (w = bestmove.word; *w; w++)
+ 	    if (BLANKBIT & (*w))
+ 		rack[BLANK]--;

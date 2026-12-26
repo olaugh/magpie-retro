@@ -1,0 +1,5 @@
+#!/bin/zsh
+# builds the three ROMs (unless NOBUILD=1); then all.sh SEED: robot games on each
+cd "$(dirname "$0")/.."; [[ -n $NOBUILD ]] || { (cd ../magpie-retro/play && make DICT=${DICT:-NWL23} 2>&1 | grep -E "rror|warning"; m68k-elf-nm build/magpie.elf | awk '{print $3,$1}' > ../../common/build/md.sym) & (cd ../magpie-snes/play; ./mk.sh magpie ${=$(cat files)} 2>&1 | grep -v _start) & (cd ../magpie-gameboy/play; ./mk.sh magpie x "$(cat files)" 2>&1 | grep -iE "error|overflow|failed") & (tools/mkrobot.sh; tools/mkgx.sh & tools/mkgbx.sh & tools/mksx.sh 2>/dev/null & wait) & wait }
+[[ -n $1 ]] || exit 0; export PIC=${PIC:-/private/tmp/claude-501/ui}; L=(build/NWL23.gen.lex build/NWL23.gen.lvs)
+for s in $1 $(($1+1)) $(($1+2)); do (PIC=$PIC/md$s tools/gx ../magpie-retro/play/build/magpie.bin f $((60+s*7)) R build/md.sym $L 1 $s 2>&1 | grep -v "^game" | head -6 | sed "s/^/genesis $s: /") & (PIC=$PIC/sn$s tools/snrobot.sh 1 $s | grep -v "^game" | head -6 | sed "s/^/snes $s: /") & for m in dmg cgb; do (PIC=$PIC/$m$s tools/gbrobot.sh $m 1 $s 2>&1 | grep -v "^game" | head -6 | sed "s/^/$m $s: /") & done; done; wait

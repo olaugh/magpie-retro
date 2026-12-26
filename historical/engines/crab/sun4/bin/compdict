@@ -1,0 +1,3 @@
+#!/bin/sh
+# In the makefile rule "compdict dict > dawgstats": runs the SPARC compdict in this directory.
+exec "$T/sunrun" ./compdict "$@"

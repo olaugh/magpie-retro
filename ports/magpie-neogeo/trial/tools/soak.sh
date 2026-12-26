@@ -1,0 +1,5 @@
+#!/bin/zsh
+# tools/soak.sh OUT L SEED...: a game a seed with everything mixed: both lexica (layout 1: CSW24 only), AES, MVS and the 50 frame AES, wait cycles, three clocks. Copies the programs first, so that one can go on building
+cd "$(dirname $0)/.."; out=$1 L=$2; shift 2; Q=build/soak/$(basename $out .txt); mkdir -p $Q; cp tools/ngCSW24 tools/ngNWL23 $Q/; for d in CSW24 NWL23; do g=g${L}_$d; [ -e build/$g/magpie.neo ] && { mkdir -p $Q/$g; cp build/$g/{magpie.neo,rsym,p.sym} $Q/$g/; }; done; : > $out; W=snap/common/build
+for s in $@; do d=CSW24; ((s%2)) || d=NWL23; ((s%4<2)) || d=$([ $d = CSW24 ] && echo NWL23 || echo CSW24); [ $L = 1 ] && d=CSW24; o=(""  -mvs -pal); o=$o[$((s%3+1))]; ((s%5)) || o="$o -w1 1 -w2 2"
+ CLOCK=$((s%3+1)) perl -e 'alarm 300; exec @ARGV' $Q/ng$d $Q/g${L}_$d/magpie.neo ${=o} -sym $Q/g${L}_$d/p.sym f $((60+s%9*7)) R $Q/g${L}_$d/rsym $W/$d.gen.lex $W/$d.gen.lvs 1 $s sp x cards left clocks 2>&1 | grep -v "view [01] sq" | sed "s/^/$d $s $o: /" >> $out; done; echo ALLDONE >> $out

@@ -1,0 +1,56 @@
+--- ../MIPSTables.orig.cpp	2026-12-24 23:34:20
++++ Core/MIPS/MIPSTables.cpp	2026-12-24 23:34:20
+@@ -1260,11 +1260,45 @@
+ 	}
+ 	return false;
+ }
++
+ 
++// ---- timing model for MAGPIE's PSP trial: off unless PSPMODEL is set in the environment, then only with --cpu=interpreter.
++// PSPMODEL=PACE:MISS:WB  PACE hundredths of a cycle an instruction (before misses), MISS cycles a line read from RAM, WB cycles a dirty line written back.
++// Two caches of 16 KB, 2 ways, lines of 64 bytes, least recently used out, write-back, allocating on a write. sll $0,$0,31 (a nop on the machine) prints the counts since the last one.
++#include <cstdlib>
++namespace PspModel {
++static int pace, miss, wb, on = -1, frac;
++static u32 itag[128][2], dtag[128][2]; static u8 ilru[128], dlru[128]; static bool dirty[128][2];
++static u64 nInst, nI, nD, nWB, nLoad, nStore, nCyc;
++static void Init() { const char *e = getenv("PSPMODEL"); on = 0; if (e && sscanf(e, "%d:%d:%d", &pace, &miss, &wb) == 3) on = 1; }
++static inline int Data(u32 a, bool w) {
++	if (a & 0x40000000) return 0;
++	a &= 0x1FFFFFFF; if (a < 0x08000000) return 0;
++	u32 l = a >> 6, s = l & 127; int c = 0, k;
++	if (dtag[s][0] == l) k = 0; else if (dtag[s][1] == l) k = 1;
++	else { k = dlru[s]; if (dirty[s][k]) { c += wb; nWB++; } dtag[s][k] = l; dirty[s][k] = false; c += miss; nD++; }
++	dlru[s] = k ^ 1; if (w) dirty[s][k] = true; return c;
++}
++static inline int Step(MIPSState *mips, u32 pc, u32 op) {
++	int c = 0; u32 l = (pc & 0x1FFFFFFF) >> 6, s = l & 127;
++	if (itag[s][0] == l) ilru[s] = 1; else if (itag[s][1] == l) ilru[s] = 0;
++	else { int k = ilru[s]; itag[s][k] = l; ilru[s] = k ^ 1; c += miss; nI++; }
++	u32 o = op >> 26;
++	if (o >= 0x20 && (o < 0x2F || o == 0x31 || o == 0x39 || o == 0x32 || o == 0x3A || o == 0x36 || o == 0x3E)) {
++		bool w = (o >= 0x28 && o < 0x2F) || o >= 0x39; u32 a = mips->r[(op >> 21) & 31] + (s32)(s16)(op & 0xFFFF);
++		if (o == 0x36 || o == 0x3E) a &= ~15u; c += Data(a, w); (w ? nStore : nLoad)++;
++	}
++	nInst++; frac += pace - 100; while (frac >= 100) { frac -= 100; c++; }
++	nCyc += c + 1;
++	if (op == 0x000007C0) { fprintf(stderr, "MODEL cycles %llu instr %llu loads %llu stores %llu imiss %llu dmiss %llu wb %llu\n", (unsigned long long)nCyc, (unsigned long long)nInst, (unsigned long long)nLoad, (unsigned long long)nStore, (unsigned long long)nI, (unsigned long long)nD, (unsigned long long)nWB); nCyc = nInst = nLoad = nStore = nI = nD = nWB = 0; }
++	return c;
++}
++}
+ // This is the fast runloop for the interpreter.
+ // When making changes, always make sure it's in sync with the fallback loop, RunUntilDowncountZeroWithChecks, which is
+ // far less efficient but supports breakpoints of all kinds etc.
+ static void RunUntilDowncountZeroFast(MIPSState *mips) {
++	if (PspModel::on < 0) PspModel::Init();
+ 	while (mips->downcount >= 0 && coreState == CORE_RUNNING_CPU) {
+ 		// Run to the end of what the IR cores would run as one block.
+ 		IRBlockState block;
+@@ -1277,6 +1311,7 @@
+ 			const MIPSOpcode op = ReadExecutedOp(*mips->space, pc);
+ 
+ 			const bool wasInDelaySlot = mips->inDelaySlot;
++			if (PspModel::on) mips->downcount -= PspModel::Step(mips, pc, op.encoding);
+ 			const int cycles = ExecInstruction(mips, op);
+ 			if (cycles < 0) {
+ 				// Not a recognized instruction (invalid encoding, or an unimplemented kernel-mode only instruction

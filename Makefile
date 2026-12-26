@@ -24,7 +24,8 @@ C_SOURCES = $(wildcard $(SRC_DIR)/*.c)
 S_SOURCES = $(wildcard $(SRC_DIR)/*.s)
 
 # Compiler flags
-CFLAGS = -m68000 -Wall -O2 -fno-builtin -fshort-enums
+# -fno-late-combine-instructions: GCC 15 and 16 make wrong 68000 code with it (PR 123853, PR 125728); tools/gccbug.pl looks at every program linked
+CFLAGS = -m68000 -Wall -O2 -fno-late-combine-instructions -fno-builtin -fshort-enums
 CFLAGS += -I$(INC_DIR)
 CFLAGS += -nostdlib -ffreestanding -fomit-frame-pointer
 
@@ -85,6 +86,7 @@ $(BUILD_DIR)/nwl23-shadow/%.o: $(SRC_DIR)/%.s | $(BUILD_DIR)/nwl23-shadow
 
 $(BUILD_DIR)/nwl23-shadow/scrabble.elf: $(BUILD_DIR)/nwl23-shadow/boot.o $(NWL23_SHADOW_C_OBJECTS) $(BUILD_DIR)/nwl23-shadow/kwg_data.o $(BUILD_DIR)/nwl23-shadow/klv_data.o
 	$(LD) $(LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 $(OUT_DIR)/scrabble-nwl23-shadow.bin: $(BUILD_DIR)/nwl23-shadow/scrabble.elf | dirs
 	$(OBJCOPY) -O binary $< $@
@@ -125,6 +127,7 @@ $(BUILD_DIR)/nwl23-noshadow/%.o: $(SRC_DIR)/%.s | $(BUILD_DIR)/nwl23-noshadow
 
 $(BUILD_DIR)/nwl23-noshadow/scrabble.elf: $(BUILD_DIR)/nwl23-noshadow/boot.o $(NWL23_NOSHADOW_C_OBJECTS) $(BUILD_DIR)/nwl23-noshadow/kwg_data.o $(BUILD_DIR)/nwl23-noshadow/klv_data.o
 	$(LD) $(LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 $(OUT_DIR)/scrabble-nwl23-noshadow.bin: $(BUILD_DIR)/nwl23-noshadow/scrabble.elf | dirs
 	$(OBJCOPY) -O binary $< $@
@@ -165,6 +168,7 @@ $(BUILD_DIR)/csw24-shadow/%.o: $(SRC_DIR)/%.s | $(BUILD_DIR)/csw24-shadow
 
 $(BUILD_DIR)/csw24-shadow/scrabble.elf: $(BUILD_DIR)/csw24-shadow/boot.o $(CSW24_SHADOW_C_OBJECTS) $(BUILD_DIR)/csw24-shadow/kwg_data.o $(BUILD_DIR)/csw24-shadow/klv_data.o
 	$(LD) $(LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 $(OUT_DIR)/scrabble-csw24-shadow.bin: $(BUILD_DIR)/csw24-shadow/scrabble.elf | dirs
 	$(OBJCOPY) -O binary $< $@
@@ -205,6 +209,7 @@ $(BUILD_DIR)/csw24-noshadow/%.o: $(SRC_DIR)/%.s | $(BUILD_DIR)/csw24-noshadow
 
 $(BUILD_DIR)/csw24-noshadow/scrabble.elf: $(BUILD_DIR)/csw24-noshadow/boot.o $(CSW24_NOSHADOW_C_OBJECTS) $(BUILD_DIR)/csw24-noshadow/kwg_data.o $(BUILD_DIR)/csw24-noshadow/klv_data.o
 	$(LD) $(LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 $(OUT_DIR)/scrabble-csw24-noshadow.bin: $(BUILD_DIR)/csw24-noshadow/scrabble.elf | dirs
 	$(OBJCOPY) -O binary $< $@
@@ -245,6 +250,7 @@ $(BUILD_DIR)/nwl23-hybrid/%.o: $(SRC_DIR)/%.s | $(BUILD_DIR)/nwl23-hybrid
 
 $(BUILD_DIR)/nwl23-hybrid/scrabble.elf: $(BUILD_DIR)/nwl23-hybrid/boot.o $(NWL23_HYBRID_C_OBJECTS) $(BUILD_DIR)/nwl23-hybrid/kwg_data.o $(BUILD_DIR)/nwl23-hybrid/klv_data.o
 	$(LD) $(LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 $(OUT_DIR)/scrabble-nwl23-hybrid.bin: $(BUILD_DIR)/nwl23-hybrid/scrabble.elf | dirs
 	$(OBJCOPY) -O binary $< $@
@@ -285,6 +291,7 @@ $(BUILD_DIR)/csw24-hybrid/%.o: $(SRC_DIR)/%.s | $(BUILD_DIR)/csw24-hybrid
 
 $(BUILD_DIR)/csw24-hybrid/scrabble.elf: $(BUILD_DIR)/csw24-hybrid/boot.o $(CSW24_HYBRID_C_OBJECTS) $(BUILD_DIR)/csw24-hybrid/kwg_data.o $(BUILD_DIR)/csw24-hybrid/klv_data.o
 	$(LD) $(LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 $(OUT_DIR)/scrabble-csw24-hybrid.bin: $(BUILD_DIR)/csw24-hybrid/scrabble.elf | dirs
 	$(OBJCOPY) -O binary $< $@
@@ -625,7 +632,7 @@ batch-timing-noshadow: build/batch-nwl23-timing-noshadow/test_batch
 #
 
 # Debug compiler flags - adds -g for DWARF debug info
-DEBUG_CFLAGS = -m68000 -Wall -O2 -g -fno-builtin -fshort-enums
+DEBUG_CFLAGS = -m68000 -Wall -O2 -fno-late-combine-instructions -g -fno-builtin -fshort-enums
 DEBUG_CFLAGS += -I$(INC_DIR)
 DEBUG_CFLAGS += -nostdlib -ffreestanding
 
@@ -661,6 +668,7 @@ $(BUILD_DIR)/nwl23-shadow-debug/klv_data.o: $(BUILD_DIR)/nwl23-shadow-debug/klv_
 
 $(BUILD_DIR)/nwl23-shadow-debug/scrabble.elf: $(BUILD_DIR)/nwl23-shadow-debug/boot.o $(NWL23_SHADOW_DEBUG_C_OBJECTS) $(BUILD_DIR)/nwl23-shadow-debug/kwg_data.o $(BUILD_DIR)/nwl23-shadow-debug/klv_data.o
 	$(LD) $(DEBUG_LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 nwl23-shadow-debug: dirs $(BUILD_DIR)/nwl23-shadow-debug/scrabble.elf
 	@echo "NWL23 shadow debug ELF (with DWARF): $(BUILD_DIR)/nwl23-shadow-debug/scrabble.elf"
@@ -694,6 +702,7 @@ $(BUILD_DIR)/csw24-shadow-debug/klv_data.o: $(BUILD_DIR)/csw24-shadow-debug/klv_
 
 $(BUILD_DIR)/csw24-shadow-debug/scrabble.elf: $(BUILD_DIR)/csw24-shadow-debug/boot.o $(CSW24_SHADOW_DEBUG_C_OBJECTS) $(BUILD_DIR)/csw24-shadow-debug/kwg_data.o $(BUILD_DIR)/csw24-shadow-debug/klv_data.o
 	$(LD) $(DEBUG_LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 csw24-shadow-debug: dirs $(BUILD_DIR)/csw24-shadow-debug/scrabble.elf
 	@echo "CSW24 shadow debug ELF (with DWARF): $(BUILD_DIR)/csw24-shadow-debug/scrabble.elf"
@@ -743,6 +752,7 @@ $(BUILD_DIR)/nwl23-shadow-timing/klv_data.o: $(BUILD_DIR)/nwl23-shadow-timing/kl
 
 $(BUILD_DIR)/nwl23-shadow-timing/scrabble.elf: $(BUILD_DIR)/nwl23-shadow-timing/boot.o $(NWL23_SHADOW_TIMING_C_OBJECTS) $(BUILD_DIR)/nwl23-shadow-timing/kwg_data.o $(BUILD_DIR)/nwl23-shadow-timing/klv_data.o
 	$(LD) $(LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 $(OUT_DIR)/scrabble-nwl23-shadow-timing.bin: $(BUILD_DIR)/nwl23-shadow-timing/scrabble.elf | dirs
 	$(OBJCOPY) -O binary $< $@
@@ -784,6 +794,7 @@ $(BUILD_DIR)/csw24-shadow-timing/klv_data.o: $(BUILD_DIR)/csw24-shadow-timing/kl
 
 $(BUILD_DIR)/csw24-shadow-timing/scrabble.elf: $(BUILD_DIR)/csw24-shadow-timing/boot.o $(CSW24_SHADOW_TIMING_C_OBJECTS) $(BUILD_DIR)/csw24-shadow-timing/kwg_data.o $(BUILD_DIR)/csw24-shadow-timing/klv_data.o
 	$(LD) $(LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 $(OUT_DIR)/scrabble-csw24-shadow-timing.bin: $(BUILD_DIR)/csw24-shadow-timing/scrabble.elf | dirs
 	$(OBJCOPY) -O binary $< $@
@@ -825,6 +836,7 @@ $(BUILD_DIR)/nwl23-noshadow-timing/klv_data.o: $(BUILD_DIR)/nwl23-noshadow-timin
 
 $(BUILD_DIR)/nwl23-noshadow-timing/scrabble.elf: $(BUILD_DIR)/nwl23-noshadow-timing/boot.o $(NWL23_NOSHADOW_TIMING_C_OBJECTS) $(BUILD_DIR)/nwl23-noshadow-timing/kwg_data.o $(BUILD_DIR)/nwl23-noshadow-timing/klv_data.o
 	$(LD) $(LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 $(OUT_DIR)/scrabble-nwl23-noshadow-timing.bin: $(BUILD_DIR)/nwl23-noshadow-timing/scrabble.elf | dirs
 	$(OBJCOPY) -O binary $< $@
@@ -866,6 +878,7 @@ $(BUILD_DIR)/csw24-noshadow-timing/klv_data.o: $(BUILD_DIR)/csw24-noshadow-timin
 
 $(BUILD_DIR)/csw24-noshadow-timing/scrabble.elf: $(BUILD_DIR)/csw24-noshadow-timing/boot.o $(CSW24_NOSHADOW_TIMING_C_OBJECTS) $(BUILD_DIR)/csw24-noshadow-timing/kwg_data.o $(BUILD_DIR)/csw24-noshadow-timing/klv_data.o
 	$(LD) $(LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 $(OUT_DIR)/scrabble-csw24-noshadow-timing.bin: $(BUILD_DIR)/csw24-noshadow-timing/scrabble.elf | dirs
 	$(OBJCOPY) -O binary $< $@
@@ -907,6 +920,7 @@ $(BUILD_DIR)/nwl23-hybrid-timing/klv_data.o: $(BUILD_DIR)/nwl23-hybrid-timing/kl
 
 $(BUILD_DIR)/nwl23-hybrid-timing/scrabble.elf: $(BUILD_DIR)/nwl23-hybrid-timing/boot.o $(NWL23_HYBRID_TIMING_C_OBJECTS) $(BUILD_DIR)/nwl23-hybrid-timing/kwg_data.o $(BUILD_DIR)/nwl23-hybrid-timing/klv_data.o
 	$(LD) $(LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 $(OUT_DIR)/scrabble-nwl23-hybrid-timing.bin: $(BUILD_DIR)/nwl23-hybrid-timing/scrabble.elf | dirs
 	$(OBJCOPY) -O binary $< $@
@@ -948,6 +962,7 @@ $(BUILD_DIR)/csw24-hybrid-timing/klv_data.o: $(BUILD_DIR)/csw24-hybrid-timing/kl
 
 $(BUILD_DIR)/csw24-hybrid-timing/scrabble.elf: $(BUILD_DIR)/csw24-hybrid-timing/boot.o $(CSW24_HYBRID_TIMING_C_OBJECTS) $(BUILD_DIR)/csw24-hybrid-timing/kwg_data.o $(BUILD_DIR)/csw24-hybrid-timing/klv_data.o
 	$(LD) $(LDFLAGS) -o $@ $^ $(LIBGCC)
+	perl tools/gccbug.pl $@
 
 $(OUT_DIR)/scrabble-csw24-hybrid-timing.bin: $(BUILD_DIR)/csw24-hybrid-timing/scrabble.elf | dirs
 	$(OBJCOPY) -O binary $< $@

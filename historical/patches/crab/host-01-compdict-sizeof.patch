@@ -1,0 +1,14 @@
+Host (64-bit) build only. Not used on the VAX.
+Reason: compdict writes the edges with sizeof (edge), the size of a POINTER to
+an edge. That is 4 on every machine of the time, 8 on a 64-bit host.
+--- a/dictionary/compdict.c
++++ b/dictionary/compdict.c
+@@ -127,7 +127,7 @@
+ 	nodesused++;
+ 
+      /* Output the edges of this node */
+-	fwrite (edges, sizeof (edge), numedges, outfile);
++	fwrite (edges, sizeof (*edge), numedges, outfile);
+     }
+ 
+     return (n -> index << INDEX);

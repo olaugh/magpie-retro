@@ -44,3 +44,36 @@ test_klv
 # Generated docs (built by CI)
 docs/timing_report.html
 docs/disassembly/
+
+# never here: machine ROMs, disk and disc images, other people's programs, word lists and tables made from them
+/ports/**/build/
+/ports/**/work/
+/ports/**/dl/
+/ports/**/dist/
+/ports/**/words/
+/ports/**/saves/
+/ports/tools-dl
+/historical/original
+/historical/disk-images
+*.rom
+*.iso
+*.img
+*.adf
+*.st
+*.ST
+*.dsk
+*.qcow2
+*.nes
+*.pce
+*.neo
+*.z64
+*.dol
+*.sfc
+*.gbc
+*.exe
+*.EXE
+*.kwg
+*.klv16
+*.wmp
+!/data/**
+__pycache__/

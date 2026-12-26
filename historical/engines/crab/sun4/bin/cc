@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stands in for SunOS's cc when Crab's own makefiles run on the Mac: GCC 2.7.2, GNU as and ld for sparc-sun-sunos4.1.3.
+# -traditional: Sun's cc was a K&R compiler; Crab's CTRL(C) needs that. K= (empty) turns it off for our own library files.
+# Needs SUN4 (this build's library and headers) and T (emulators/build/sunos).
+C=; O=; F=; I=; L=
+while [ $# -gt 0 ]; do case $1 in -c) C=1;; -o) O=$2; shift;; -s) L="$L -s";; -l*) L="$L $1";; *.c) I="$I $1";; *.o) L="$L $1";; *) F="$F $1";; esac; shift; done
+X=$T/cross/sparc-sun-sunos4.1.3/bin
+for s in $I; do o=$(basename $s .c).o; [ -n "$C" ] && [ -n "$O" ] && o=$O
+    $T/gcc272/xgcc -B$T/gcc272/ -B$X/ -w ${K--traditional} -nostdinc -I$SUN4/include -I$T/inc $F -c -o $o $s || exit 1; [ -z "$C" ] && L="$o $L"; done
+[ -n "$C" ] || exec $X/ld -dc -dp -e start -o ${O:-a.out} $T/lib/start.o $L -L$SUN4 -L$T/lib -lcurses -ltermlib -lcrab -lc

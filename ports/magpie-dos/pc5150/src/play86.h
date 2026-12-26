@@ -1,0 +1,5 @@
+/* The test games of play86.c (the 5150's engine, on the 5150 and on the host) and host/judge.c (the consoles' engine): the same positions in the same order.
+   Game g has the bag of game_new(g + 1). Besides the turn's own rack, every one-th turn is searched with a tile of the rack made a blank, every two-th with two. */
+typedef struct { s16 from, to, one, two, want, few, end, time, limit; } Setup;    /* games from..to-1; want: plays asked for; few: letters tried for two blanks, 0 all; end: searches for an endgame, 0 none; time: 1 to time every turn; limit: on the 5150 every search is done with a limit of so many seconds as well, and the endgame stops after them */
+static u8 others(u8 z) { u8 i, n = 0; for (i = 0; i < 225; i++) if (let[0][(u8)(i / 15 << 4 | i % 15)] & BLANK) n++; return n + z <= 2; }
+static u8 vary(u8 z) { static u8 r[27]; u8 i, n; if (!others(z)) return 0; for (i = 0; i < 27; i++) r[i] = rk[i]; for (n = r[0]; n < z; n++) { for (i = 1 + (G.n * 7 + n * 11) % 26; !r[i]; ) if (++i == 27) { i = 1; if (nrack < z) return 0; } r[i]--; r[0]++; } rack_set(r); return 1; }

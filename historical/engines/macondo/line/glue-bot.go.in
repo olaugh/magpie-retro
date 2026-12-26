@@ -1,0 +1,104 @@
+// 0.5.0 to 0.14.0: ai/bot, as the bot on Woogles uses it.  @TILEMAPPING@, @VISIBLE@ and @GAME@ are filled in by build.sh.
+package main
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/domino14/macondo/ai/bot"
+	"github.com/domino14/macondo/cgp"
+	"github.com/domino14/macondo/game"
+	pb "github.com/domino14/macondo/gen/api/proto/macondo"
+	"github.com/domino14/macondo/move"
+	tm "@TILEMAPPING@"
+)
+
+var (
+	conf    *bot.BotConfig
+	code    pb.BotRequest_BotCode
+	threads int
+	p       *bot.BotTurnPlayer
+	g       *game.Game
+	lexicon string
+	limit   time.Duration // for the whole turn, as cmd/lambda gives the bot on Woogles; 0: none
+)
+
+func setup(data, lex, who string, t, seconds int) {
+	conf, threads, lexicon = settings(data), t, lex
+	known := false
+	code, known = map[string]pb.BotRequest_BotCode{"static": pb.BotRequest_HASTY_BOT, "endgame": pb.BotRequest_HASTY_PLUS_ENDGAME_BOT, "sim": pb.BotRequest_SIMMING_BOT}[who]
+	if !known && !strings.HasPrefix(who, "bot") {
+		panic("unknown player " + who)
+	}
+	if strings.HasPrefix(who, "bot") { // a bot of Woogles by its number in BotRequest_BotCode; no time limit
+		n, err := strconv.Atoi(who[3:])
+		if err != nil {
+			panic(err)
+		}
+		code = pb.BotRequest_BotCode(n)
+	} else if who != "static" {
+		limit = time.Duration(seconds) * time.Second
+	}
+}
+
+func load(q position) {
+	x, err := cgp.ParseCGP(&conf.Config, q.cgp)
+	if err != nil {
+		panic(err)
+	}
+	g = x@GAME@
+	g.RecalculateBoard()
+	if p, err = bot.NewBotTurnPlayerFromGame(g, conf, code); err != nil {
+		panic(err)
+	}
+	p.SetSimThreads(threads)
+	more(p, threads)
+}
+
+func all() []*move.Move { return p.GenerateMoves(1000000) }
+
+func best() (*move.Move, float64, error) {
+	c := context.Background()
+	if limit > 0 {
+		var stop context.CancelFunc
+		c, stop = context.WithTimeout(c, limit)
+		defer stop()
+	}
+	m, err := p.BestPlay(c)
+	if err != nil {
+		return nil, 0, err
+	}
+	return m, m.Equity(), nil
+}
+
+func tiles(m *move.Move) string {
+	if m.Action() == move.MoveTypeExchange {
+		return m.Tiles().UserVisible(m.Alphabet())
+	}
+	return m.Tiles().@VISIBLE@(m.Alphabet())
+}
+
+func word(w string) bool {
+	if g == nil {
+		load(read(string(make225()), "AEINRST", "0", "0", lexicon))
+	}
+	x, err := tm.ToMachineWord(w, g.Alphabet())
+	return err == nil && g.Lexicon().HasWord(x)
+}
+
+func make225() []byte {
+	b := make([]byte, 225)
+	for i := range b {
+		b[i] = '.'
+	}
+	return b
+}
+
+func state() (string, int, int, bool) {
+	k := p.PlayerOnTurn()
+	return p.RackLettersFor(k), p.PointsFor(k), p.PointsFor(1 - k), p.Playing() != pb.PlayState_PLAYING
+}
+
+func lay(m *move.Move) error { return p.PlayMove(m, true, 0) }

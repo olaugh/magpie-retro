@@ -1,0 +1,12 @@
+nth c title 2 title
+nth c the_person_s_turn 1 dark
+nth c the_person_s_turn 11 light
+nth c 'new_game\?' 1 new-game
+nth c options 1 options
+nth c simming 3 simulation
+nth c a_turn 5 mistake
+nth c summary_simmed 1 summary
+nth c watching 12 watching
+nth c the_end 3 end
+nth m the_person_s_turn 8 mine
+nth m a_turn 5 mine-review

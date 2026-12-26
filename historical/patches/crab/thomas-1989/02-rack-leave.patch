@@ -1,0 +1,121 @@
+Label D. Reason: documented that a move was worth score + rack leave. eval.c already keeps value apart from score.
+--- src-1.3/eval.c	2026-12-25 00:01:11
++++ thomas-1989/eval.c	2026-12-25 00:24:56
+@@ -31,7 +31,7 @@
+ 	else break;
+ 
+     xscore += fscore * factor + 50 * (count == 7);
+-    fscore = xscore;
++    fscore = xscore + leave ();
+     if (fscore > bestmove.value) {
+         for(moveptr=currentmove, t=0; *moveptr; moveptr--, t++)
+ 		bestmove.word[t] = *moveptr | NEWBIT;
+--- /dev/null	2026-12-25 00:24:56
++++ thomas-1989/leave.c	2026-12-25 00:24:56
+@@ -0,0 +1,86 @@
++/* leave.c - NOT ORIGINAL. Written in 2026 for a reconstruction (label D) of the
++   Crab that the Thomases entered at the 1st Computer Olympiad in 1989.
++   Documented (S. Thomas, about 2000): a move was worth its score plus the value of the
++   rack leave, which changed with score and spread; no look-ahead; the program
++   passed with the bag empty to keep EIRST, and was changed during the event.
++   Everything else here - every number and every rule - is INVENTED.
++   Compile with -DBEFOREFIX for the state before the change at the event. */
++#include "trie.h"
++#include "globals.h"
++
++/*  a  b  c  d  e  f  g  h  i  j  k  l  m  n  o  p  q  r  s  t  u  v  w  x  y  z  # */
++static char tileworth[28] =
++{0, 1,-1, 0, 0, 3,-2,-2, 1, 0,-2,-1, 0, 0, 1,-1, 0,-7, 2, 7, 1,-3,-5,-3, 2,-1, 2,20};
++
++/* different letters of AEINRST and nothing else: worth more together */
++static char together[8] = {0, 0, 1, 3, 6, 12, 20, 0};
++static char vowel[28], common[28];
++
++int weight = 8;			/* eighths of the leave that count */
++int noleave = 0;		/* 1: play as Crab 1.3 does (for test matches) */
++
++/* the leave in the global rack[], which the move generator has already
++   reduced by the tiles of the move */
++int leave ()
++{
++    register int i, v = 0, n = 0, nv = 0, nc = 0, good = 1;
++    if (!vowel[1]) {
++	vowel['a' & 31] = vowel['e' & 31] = vowel['i' & 31] =
++	    vowel['o' & 31] = vowel['u' & 31] = 1;
++	common['a' & 31] = common['e' & 31] = common['i' & 31] = common['n' & 31] =
++	    common['r' & 31] = common['s' & 31] = common['t' & 31] = 1;
++    }
++    if (noleave)
++	return 0;
++#ifndef BEFOREFIX
++    if (socksize == 0)		/* the change made at the event, in some form */
++	return 0;
++#endif
++    for (i = 1; i < 28; i++)
++	if (rack[i]) {
++	    v += rack[i] * tileworth[i];
++	    n += rack[i];
++	    if (i == BLANK)
++		continue;
++	    if (rack[i] > 1) {
++		v -= 3 * (rack[i] - 1);
++		good = 0;
++	    }
++	    if (!common[i])
++		good = 0;
++	    if (vowel[i])
++		nv += rack[i];
++	    else
++		nc += rack[i];
++	}
++    if (good && !rack[BLANK])
++	v += together[n];
++    if (nv > nc + 1)
++	v -= 2 * (nv - nc - 1);
++    if (nc > nv + 2)
++	v -= 2 * (nc - nv - 2);
++    return v * weight / 8;
++}
++
++/* Before a search. Sets the weight from the two totals, and starts the
++   search with what a pass is worth: no points, whole rack kept. */
++startsearch (mine, his) int mine, his;
++{
++    weight = 8;
++    if (mine + his > 300)
++	weight--;
++    if (mine + his > 500)
++	weight--;
++    if (mine - his > 50)
++	weight -= 2;
++    if (mine - his < -50)
++	weight += 2;
++    bestmove.word[0] = 0;
++    bestmove.value = leave ();
++#ifndef BEFOREFIX
++    if (socksize == 0)
++	bestmove.value = -1000;
++#endif
++    if (noleave)
++	bestmove.value = -1000;
++}
+--- src-1.3/Makefile	2026-12-25 00:01:11
++++ thomas-1989/Makefile	2026-12-25 00:24:56
+@@ -3,7 +3,7 @@
+ DICTDIR = ./dictionary
+ DICTOBJS = ${DICTDIR}/dict.o
+ OBJECTS = main.o manager.o command.o graphics.o genmove.o eval.o \
+-	  checks.o list.o globals.o ${DICTOBJS}
++	  checks.o list.o globals.o leave.o ${DICTOBJS}
+ 
+ crab: ${OBJECTS}
+ 	${CC} ${CFLAGS} -s -o crab ${OBJECTS} -lcurses -ltermlib
+@@ -24,6 +24,8 @@
+ 
+ list.o: trie.h
+ 
++leave.o: trie.h globals.h
++
+ globals.o: globals.h
+ 
+ ${DICTOBJS}:

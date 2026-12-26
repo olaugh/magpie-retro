@@ -1,0 +1,47 @@
+/* The Jaguar pad's buttons as events, from magpie-psx/psx/in_psx.c. jag.c asks the pad at every picture and keeps every change, so none is missed while the engine works; in_get() then gives each its meaning by what is on the screen */
+#include "hw.h"
+#include "app.h"
+#include "input.h"
+#include "../screen/vid.h"
+#include "pad.h"
+u8 in_mouse; s16 mx, my; u8 chord; extern u8 myturn, choosing;
+#define DIRS (B_UP | B_DOWN | B_LEFT | B_RIGHT)
+void in_start(u8 m) { (void)m; } void in_end(void) { } void in_screen(u16 w, u16 h) { (void)w; (void)h; }
+static Event q[8]; static u8 qa, qn; void in_push(const Event *e) { if (qn < 8) q[(qa + qn++) & 7] = *e; }
+static u32 now; static u32 next; static u8 dirs, held_b;      /* now: the buttons as they were last looked at; next: when a direction repeats, ms; held_b: B is held */
+#define MYTURN (side == P_HIST && myturn && viewn == 255)
+#define INREVIEW (side == P_MOVES)
+#define BACKTURN (side == P_HIST && viewn != 255)      /* an earlier turn is looked at during the game */
+static const u32 seven[7] = {B_1, B_2, B_3, B_4, B_5, B_6, B_7};
+/* what a button means where the game is; 0 nothing */
+static u8 mean(u32 b, u8 *mods) { u8 laying = MYTURN && !choosing, i; *mods = 0;
+  if (MYTURN) for (i = 0; i < 7; i++) if (b == seven[i]) return KEY_SLOT + i;
+  switch (b) { case B_UP: return KEY_UP; case B_DOWN: return KEY_DOWN; case B_LEFT: return BACKTURN ? KEY_PREV : KEY_LEFT; case B_RIGHT: return BACKTURN ? KEY_NEXT : KEY_RIGHT;
+    case B_A: if (laying) return KEY_LAY; if (choosing && side == P_HIST) return ' '; if (INREVIEW && G.t[at].rank) { *mods = MOD_CTRL; return 'm'; } return KEY_ENTER;
+    case B_B: return KEY_ESC;
+    case B_C: if (INREVIEW) { *mods = MOD_CTRL; return 'h'; } if (side == P_SUM && phase == 2) { *mods = MOD_CTRL; return 'm'; } if (watching && side == P_HIST) return ' '; if (choosing && side == P_HIST) return KEY_ENTER; if (laying) return np ? KEY_ENTER : KEY_TAB; return side == P_SUM && !phase ? KEY_ENTER : 0;
+    case B_0: if (INREVIEW) { *mods = MOD_CTRL; return 'e'; } if (watching && side == P_HIST) return KEY_ENTER; return laying ? KEY_TAB : 0;
+    case B_STAR: if (INREVIEW || BACKTURN) return KEY_PREV; if (watching && side == P_SUM && phase == 2) return KEY_TAB; if ((watching && side == P_HIST) || laying) { *mods = MOD_CTRL; return 'b'; } return 0;
+    case B_HASH: return INREVIEW || BACKTURN ? KEY_NEXT : 0;
+    case B_8: if (laying) { *mods = MOD_CTRL; return 'j'; } return 0;
+    case B_9: return MYTURN || side == P_UNSEEN ? KEY_UNSEEN : 0;
+    case B_PAUSE: if (laying) { *mods = MOD_CTRL; return 'p'; } if (side == P_PAUSE) return KEY_ENTER; return watching && side == P_HIST ? ' ' : 0;
+    case B_OPTION: return side == P_LETTERS ? 0 : side == P_TITLE || choosing || (side == P_SUM && !phase) ? KEY_ENTER : KEY_F10; }
+  return 0; }
+static u8 key(Event *e, u8 k, u8 m) { if (!k) return 0; e->type = IN_KEY; e->key = k; e->mods = m; e->x = e->y = 0; return 1; }
+/* a change that waits: only a button that goes down ends a search */
+static u32 ahead; static u8 waits; u8 in_ready(void) { return qn || waits || (pad_next(&ahead) && (waits = 1)); }
+static u8 change(u32 *b) { if (waits) { *b = ahead; waits = 0; return 1; } return pad_next(b); }
+#ifdef ROBOT
+extern u8 robot_wants(void);
+#endif
+u8 in_get(Event *e) { u32 b, n; u32 t = now_ms(); u8 m, k; if (qn) { *e = q[qa]; qa = (qa + 1) & 7; qn--; return 1; }
+#ifdef ROBOT
+  if (!waits) robot_wants();
+#endif
+  while (change(&b)) { n = b & ~now; now = b; dirs = 0; if (n & DIRS) { dirs = 1; next = t + 280; } if (n & B_B) held_b = 1; if (!(b & B_B)) held_b = 0;
+    for (; n; n &= n - 1) if ((k = mean(n & -n, &m)) != 0) { Event v; key(&v, k, m); in_push(&v); } if (qn) { *e = q[qa]; qa = (qa + 1) & 7; qn--; return 1; } }
+  if (dirs && (now & DIRS) && (s32)(t - next) >= 0) { next = t + 75; if ((k = mean(now & DIRS & -(now & DIRS), &m)) != 0) return key(e, k, m); }
+  if (held_b && np && MYTURN && !choosing) { static u32 since; if (held_b == 1) { since = t; held_b = 2; } if (held_b == 2 && t - since > 500) { held_b = 3; return key(e, KEY_CLEAR, 0); } }
+  return 0; }
+u8 in_decode(u16 c, u8 s, Event *e) { return 0; }

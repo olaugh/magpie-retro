@@ -1,0 +1,10 @@
+30 key 18 40
+60 key 18 0
+60 key 1A 40
+90 key 1A 0
+90 pad 1400 1800 click
+120 pad 200 900 touch
+150 pad 0 0 up
+150 on 1
+180 on 0
+400 quit

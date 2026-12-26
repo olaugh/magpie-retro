@@ -1,0 +1,13 @@
+# monty.py lines for OUR test program (machine mtytest), not Monty. See patches/monty.
+RUN 60
+LEARN
+= RETRO-SCRABBLE
+RUN 40
+TEACH 2 RETRO-SC
+SHOW
+ERASE
+ERASE
+RUN 40
+SHOW
+ENTER
+WAIT DONE

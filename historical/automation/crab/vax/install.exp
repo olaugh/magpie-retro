@@ -1,0 +1,30 @@
+#!/usr/bin/expect -f
+# Install 4.3BSD (June 1986) from its distribution tape on a SIMH VAX-11/780.
+# usage: install.exp VAX780 INIDIR   (current directory holds 43.tap miniroot boot42)
+# Follows the 4.3BSD installation guide (SMM:1): miniroot, xtr, newfs, tar.
+set sim [lindex $argv 0]; set ini [lindex $argv 1]
+set timeout 900
+match_max 20000
+proc cmd {s} { send -- "$s\r"; expect -ex "\n# " {} timeout { puts "TIMEOUT $s"; exit 1 } }
+proc halt {} { send "sync;sync;sync\r"; expect -ex "\n# "; sleep 1; send "\005"; expect "sim>"; send "q\r"; expect eof }
+spawn $sim $ini/install1.ini
+expect "# "
+cmd "cd /dev; ./MAKEDEV ra1; cd /"
+cmd "disk=ra1 type=ra81 tape=ts xtr"
+halt
+spawn $sim $ini/boot.ini 43.tap 2
+expect "# "
+cmd "cd /dev; sh ./MAKEDEV ts0 pty0; sync; cd /"
+cmd "newfs ra0h ra81"
+cmd "mount /dev/ra0h /usr; cd /usr; mkdir sys; cd sys"
+cmd "mt rew; mt fsf 3; tar xpbf 20 /dev/rmt12"
+cmd "cd ..; mt fsf; tar xpbf 20 /dev/rmt12"
+cmd "mkdir src; cd src; mt fsf 2; tar xpbf 20 /dev/rmt12"
+cmd "cd /; chmod 755 / /usr /usr/sys; rm -rf sys; ln -s /usr/sys sys"
+cmd "cp /etc/fstab.ra81 /etc/fstab; newfs ra0g ra81"
+cmd "echo '127.0.0.1 localhost' >/etc/hosts; echo '10.0.2.15 crabvax' >>/etc/hosts"
+cmd "sed -e 's/^hostname .*/hostname crabvax/' -e '/^ifconfig .*0 /s/^/#/' /etc/rc.local >/tmp/rcl; cp /tmp/rcl /etc/rc.local"
+cmd "sed -e '/^tty/s/on secure/off secure/' /etc/ttys >/tmp/ttys; cp /tmp/ttys /etc/ttys"
+cmd "sed -e '/date.*console/d' /usr/lib/crontab >/tmp/ct; cp /tmp/ct /usr/lib/crontab"
+cmd "cd /; umount /dev/ra0h; fsck -p /dev/rra0h"
+halt

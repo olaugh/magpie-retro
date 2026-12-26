@@ -1,0 +1,122 @@
+--- a/armemu.c	2026-12-25 08:26:02
++++ b/armemu.c	2026-12-25 08:26:02
+@@ -47,7 +47,7 @@
+ {
+   FastMapEntry *entry;
+   FastMapRes res;
+-  state->NumCycles++;
++  state->NumCycles += arc_fetch(addr);
+   addr &= 0x3fffffc;
+ 
+   ARMul_CLEARABORT;
+@@ -111,7 +111,7 @@
+     return;
+   }
+ 
+-  state->NumCycles += 3;
++  state->NumCycles += arc_fetch(addr) + arc_fetch(addr + 4) + arc_fetch(addr + 8);
+   addr &= 0x3fffffc;
+ 
+   ARMul_CLEARABORT;
+@@ -147,7 +147,6 @@
+   {
+     /* We would use the function here... except calling the function may alter the mapping (e.g. during first remapped ROM read following a reset)
+        So instead we'll just fall back to calling LoadInstr 3 times, since this isn't a very common case anyway */
+-    state->NumCycles -= 3;
+     ARMul_LoadInstr(state,addr,p);
+     ARMul_LoadInstr(state,addr+4,p+1);
+     ARMul_LoadInstr(state,addr+8,p+2);    
+@@ -693,7 +692,7 @@
+               state->Reg[temp] = *(data++);
+               count++;
+             }
+-          state->NumCycles += count;
++          state->NumCycles += arc_run(address, count, 0);
+           goto done;
+        }
+     }
+@@ -784,7 +783,7 @@
+               state->Reg[temp] = *(data++);
+               count++;
+             }
+-          state->NumCycles += count;
++          state->NumCycles += arc_run(address, count, 0);
+           goto done;
+        }
+     }
+@@ -891,7 +890,7 @@
+                     *(data++) = state->Reg[temp];
+                     count++;
+                 }
+-            state->NumCycles += count;
++            state->NumCycles += arc_run(address, count, 1);
+             return;
+         }
+     }
+@@ -990,7 +989,7 @@
+                     *(data++) = state->Reg[temp];
+                     count++;
+                 }
+-            state->NumCycles += count;
++            state->NumCycles += arc_run(address, count, 1);
+             goto done;
+         }
+     }
+@@ -1070,8 +1069,7 @@
+ 
+   /* Calculate new rate */
+   
+-#ifdef PROFILE_ENABLED
+-  /* Force 8MHz when profiling is on */
++#if 1 /* always 8 MHz, whatever the host does */
+   ARMul_EmuRate = 8000000;
+ #else
+   {
+--- a/armemuinstr.c	2026-12-25 08:26:02
++++ b/armemuinstr.c	2026-12-25 08:26:02
+@@ -1841,6 +1841,7 @@
+                 return;
+                 }
+ 
++                arcem_tap_swi(state, instr);
+                 ARMul_Abort(state,ARMul_SWIV);
+ }
+ 
+--- a/arch/fastmap.c	2026-12-25 08:26:02
++++ b/arch/fastmap.c	2026-12-25 08:26:02
+@@ -18,7 +18,7 @@
+     FastMapEntry *entry;
+     FastMapRes res;
+ 
+-	state->NumCycles++;
++	state->NumCycles += arc_load(address);
+ 	address &= UINT32_C(0x3ffffff);
+ 
+ 	entry = FastMap_GetEntryNoWrap(state,address);
+@@ -53,7 +53,7 @@
+     FastMapEntry *entry;
+     FastMapRes res;
+ 
+-	state->NumCycles++;
++	state->NumCycles += arc_load(address);
+ 	address &= UINT32_C(0x3ffffff);
+ 
+ 	entry = FastMap_GetEntryNoWrap(state,address);
+@@ -91,7 +91,7 @@
+     FastMapEntry *entry;
+     FastMapRes res;
+ 
+-	state->NumCycles++;
++	state->NumCycles += arc_store(address);
+ 	address &= UINT32_C(0x3ffffff);
+ 
+ 	entry = FastMap_GetEntryNoWrap(state,address);
+@@ -128,7 +128,7 @@
+     FastMapEntry *entry;
+     FastMapRes res;
+ 
+-	state->NumCycles++;
++	state->NumCycles += arc_store(address);
+ 	address &= UINT32_C(0x3ffffff);
+ 
+ 	entry = FastMap_GetEntryNoWrap(state,address);

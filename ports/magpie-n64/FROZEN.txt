@@ -1,0 +1,12 @@
+Copied into magpie-n64 on Fri Dec 25 2026. Nothing here is shared: the originals go on without this directory.
+
+What                              From                                   Its state
+common engine host shared screen  ../magpie-psp                          Dec 25 10:08 (itself frozen from the shared
+dxtiles samplepos                                                        sources on Dec 24 23:30 and 23:33)
+shared screen (merged in)         ../magpie-dos/shared, ../magpie-dos    Dec 24 23:52 to Dec 25 00:09: the NEW GAME dialog,
+                                                                         MAGPIE plays itself, simulation rules, styled plays
+common/review.c common/sim.h      ../common                              Dec 25 00:04 to 00:09
+
+Changes for this console are under #ifdef N64UI (shared, screen, dxtiles) or N64 (engine, host), or in files of its own: n64, tools,
+engine/ng.c, engine/fastng.h, host/mkng.c. One correction is not for this console alone: shared/sim.c, sample(): the root's
+`inbag = nb0` was missing (see DESIGN.md, For merging).

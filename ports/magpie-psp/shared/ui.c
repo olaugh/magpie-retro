@@ -1,0 +1,384 @@
+/* The game: the title, a turn by keys, move box and mouse as in MAGPIEdx (../../DESKTOP.md), MAGPIE's turn, the review. It changes the state in app.h and calls show(); it draws nothing itself */
+#include <string.h>
+#include "app.h"
+#include "sim.h"
+#include "input.h"
+#include "../screen/vid.h"
+#ifdef PSPUI
+#include "../psp/pad.h"
+#endif
+#ifndef LOWTIME                 /* 5150: a clock below this many seconds makes MAGPIE try a blank as a few letters only. 0: never needed */
+#define LOWTIME 0
+#endif
+#ifndef ENDPLAY                 /* searches for an endgame in play and in the review, and what Ctrl+E allows */
+#define ENDPLAY 100
+#define ENDREVIEW 200
+#define ENDDEEP 250
+#endif
+#ifndef BAGPLAYS                /* one tile in the bag: plays to compare, and the seconds they may take */
+#define BAGPLAYS 8
+#define BAGTIME 60
+#endif
+#define PEGTIME (LOWTIME < 30 ? 60 : 2 * LOWTIME)       /* with less than this on its clock MAGPIE leaves that search out */
+u8 side, phase, plies = 2, you, hz = 60, np, psq[7], ptile[7], pslot[7], cur = 0x77, tarrow, slot[7], used[7], rmark, held = 255, bn, msgc, mn, msel, at, best, simming, viewn = 255, done, todo, top_row, pvr, leave, myturn, choosing; const Play *hl; Drag drag; char box[28]; const char *msg, *mtitle, *mitem[14], *lexname = "", *notice; Play pv; Summary sum;
+volatile u8 blanktry, bagtry, bagdone, endtry_play; volatile COUNT endlim;     /* what MAGPIE's last turn was allowed: the referee reads them */
+static u8 modal; static Play last;
+static char mbuf[40]; void say(const char *s, u8 c) { u8 i; for (i = 0; i < 39 && s[i]; i++) mbuf[i] = s[i]; mbuf[i] = 0; msg = mbuf; msgc = c; }
+#ifndef TWOBLANK                /* two blanks are tried as so many letters only, those the leaves like best with the rack; 0: as all of them */
+#define TWOBLANK 0
+#endif
+#ifndef SIMPIECE                /* samples between two looks at the screen, at most; and no more than two of its refreshes, the drawing takes time from them */
+#define SIMPIECE 100
+#endif
+/* ---- the clocks: whoever is to move pays for the time ---- */
+static u16 before; static u8 running; static const u8 minutes[4] = {0, 5, 10, 25};
+static void clock_run(void) { u16 n = v_ticks(), d = n - before; u8 p = G.turn; before = n; if (!running) return; d += G.frac[p]; while (d >= hz) { d -= hz; G.left[p]--; } G.frac[p] = (u8)d; }
+/* cutkeys 255: anything the person does ends the search; 1: only Esc, which the target's interrupt sees. The release of the button that began a search is an event too */
+void think_tick(void) FAR { if (cutkeys == 255 && in_ready()) simcut = 1; if (running) clock_run();
+#ifndef PSPUI                   /* there it waits: only for when there is nothing to do */
+  working();
+#endif
+  }
+/* ten points for each minute over, or part of one */
+static void overtime(void) { u8 p; s16 l, pen; for (p = 0; p < 2; p++) { l = G.left[p]; pen = 0; while (l < 0) { l += 60; pen += 10; } G.score[p] -= pen; G.last[p] -= pen; } }
+/* ---- waiting for something to happen ---- */
+static u8 (*idle)(void);        /* what is done meanwhile, a piece at a time; returns 0 if there is nothing to do */
+static u16 limit;               /* if not 0: after so many 60ths of a second an IN_TIME */
+static u8 sure(const char *t); static void keylist(void); static void newmode(void);
+#ifdef LAZY                     /* a slow machine: the picture is gone over only when something has happened */
+u8 redraw; static u8 button, moving; static s16 sec;     /* redraw: a state has been changed out of turn, show() is due; button: the mouse's is down; moving: the last event was a dragged tile's */
+#define SHOWN() { if (first == 2 && !redraw) show_float(); else if (first || redraw) { show(); sec = G.left[G.turn]; } else if (running && G.left[G.turn] != sec) { sec = G.left[G.turn]; clock_show(); } first = redraw = 0; }
+#define FIRST_ (moving && drag.on ? 2 : 1)
+#else
+#define SHOWN() show();
+#define FIRST_ 1
+#endif
+static u8 tosave, glex;         /* tosave: G is not on the disk: 1 it should be, 2 that has failed. glex: its words */
+static u8 save_now(void) { u8 l = opt.lex; if (!tosave) return 1; opt.lex = glex; tosave = game_save() ? 0 : 2; opt.lex = l; return !tosave; }
+#ifdef LAZY                     /* the game is written to disk when the person has not touched anything for a second and a half, and when it is left: a second's work on a 5150 */
+static u8 inmem;                /* G is the game to go on with */
+/* never while the review goes on: files.c and the simulation's copy of the board share their room. It is written before that, in after() */
+#define IDLE_SAVE if (tosave == 1 && !slow_disk && (!G.over || side == P_SUM && !phase) && !drag.on && (u16)(v_ticks() - t0) > 90) { clock_run(); if (!save_now()) { say("CANNOT WRITE THE FILE", 2); first = 1; } before = v_ticks(); }
+#define KEEP_GAME { tosave = inmem = 1; glex = opt.lex; }
+#else
+#define inmem tosave            /* if it could not be written */
+#define IDLE_SAVE
+#define KEEP_GAME { tosave = 1; glex = opt.lex; save_now(); }
+#endif
+static void wait_event(Event *e) { u8 i, first = FIRST_; u16 t0 = v_ticks(); for (;;) { clock_run(); SHOWN() if (leave) { e->type = IN_KEY; e->key = KEY_ESC; e->mods = 0; return; }
+    if (!in_get(e)) { if (limit && (u16)(v_ticks() - t0) > limit) { e->type = IN_TIME; return; } IDLE_SAVE if (idle) { if ((*idle)()) first = 1; } else working(); continue; }
+#ifdef LAZY
+    if (e->type == IN_DOWN) button = 1; else if (e->type == IN_UP) button = 0; if (e->type == IN_MOVE && !button) { show_float(); continue; } moving = e->type == IN_MOVE && drag.on;
+#endif
+    if (e->type == IN_DOWN) { for (i = 0; i < nregs; i++) if (e->x >= regs[i].x && e->x < regs[i].x + regs[i].w && e->y >= regs[i].y && e->y < regs[i].y + regs[i].h) { if (regs[i].kind == REG_ITEM) { e->type = IN_ITEM; e->key = regs[i].val; } else { e->type = IN_KEY; e->key = regs[i].val; e->mods = regs[i].mods; } break; } }
+    if (e->type == IN_KEY && !(drag.on)) { u8 c = (e->mods & MOD_CTRL) != 0; if (c && e->key == 'q') { if (side == P_TITLE || (!modal && sure("LEAVE MAGPIE?"))) leave = 2; continue; } if (c && e->key == 's') { if (!G.over && side != P_TITLE) { u8 ok = game_save(); say(ok ? "GAME SAVED" : "CANNOT WRITE THE FILE", ok ? 1 : 2); } before = v_ticks(); first = 1; continue; }
+      if (!modal && (e->key == KEY_F1 || (c && e->key == '/'))) { keylist(); continue; } if (!modal && c && e->key == 'n' && side != P_TITLE) { if (sure("NEW GAME?")) leave = 1; continue; } }
+    return; } }
+/* a list to choose from: 255 for Esc */
+static u8 menu(const char *title, u8 n, u8 start) { u8 was = side, k, r; const char *t0 = mtitle; u8 n0 = mn; Event e; mtitle = title; mn = n; msel = start; if (side != P_TITLE) side = P_MENU; modal++;
+  for (;;) { wait_event(&e); if (e.type == IN_TIME) { r = 254; break; } if (e.type == IN_ITEM) { r = msel = e.key; break; } if (e.type != IN_KEY) continue; k = e.key; if (k == KEY_UP) msel = msel ? msel - 1 : n - 1; else if (k == KEY_DOWN) msel = msel + 1 < n ? msel + 1 : 0; else if (k == KEY_HOME) msel = 0; else if (k == KEY_END) msel = n - 1; else if (k == KEY_ENTER) { r = msel; break; } else if (k == KEY_ESC || k == KEY_F10) { r = 255; break; } else if (side == P_TITLE && k == KEY_F1) { modal--; keylist(); modal++; } }
+  modal--; mtitle = t0; mn = n0; side = was; return leave ? 255 : r; }
+static u8 sure(const char *t) { u8 s = msel, r; const char *a = mitem[0], *b = mitem[1]; mitem[0] = "NO"; mitem[1] = "YES"; r = side == P_TITLE; if (r) side = P_HIST; { u8 q = menu(t, 2, 0) == 1; if (r) side = P_TITLE; mitem[0] = a; mitem[1] = b; msel = s; return q; } }
+static void keylist(void) { u8 was = side; Event e; side = P_KEYS; keypage = 0; modal++; for (;;) { wait_event(&e); if (e.type == IN_KEY && (e.key == KEY_ESC || e.key == KEY_F1 || e.key == KEY_F10)) break; if (e.type == IN_DOWN || (e.type == IN_KEY && (e.key == KEY_ENTER || e.key == ' ' || e.key == KEY_PGDN || e.key == KEY_PGUP || e.key == KEY_DOWN || e.key == KEY_UP))) { if ((keypage & 128) && !(keypage & 127) && e.key != KEY_PGUP) { if (e.type == IN_KEY && (e.key == KEY_DOWN || e.key == KEY_UP)) continue; break; } keypage = keypage & 128 ? 0 : (keypage & 127) + 1; } } modal--; side = was; }
+/* ---- the rack ---- */
+static u8 place_of(u8 t) { if (t == 255) return 99; if (!t) return 98; return opt.vowels && !(t == 1 || t == 5 || t == 9 || t == 15 || t == 21) ? t + 32 : t; }
+static void swap_slots(u8 i, u8 j) { u8 t, k; if (i == j) return; t = slot[i]; slot[i] = slot[j]; slot[j] = t; t = used[i]; used[i] = used[j]; used[j] = t; t = rmark; rmark &= (u8)~(1 << i | 1 << j); if (t >> i & 1) rmark |= 1 << j; if (t >> j & 1) rmark |= 1 << i; for (k = 0; k < np; k++) if (pslot[k] == i) pslot[k] = j; else if (pslot[k] == j) pslot[k] = i; if (held == i) held = j; else if (held == j) held = i; }
+static void arrange(void) { u8 i, j; for (i = 1; i < 7; i++) for (j = i; j && place_of(slot[j - 1]) > place_of(slot[j]); j--) swap_slots(j, j - 1); }
+static void rack_show(const u8 *r) { u8 i, j, n = 0; for (i = 1; i < 28; i++) { u8 t = i == 27 ? 0 : i; for (j = 0; j < r[t]; j++) slot[n++] = t; } while (n < 7) slot[n++] = 255; for (i = 0; i < 7; i++) used[i] = 0; rmark = 0; held = 255; arrange(); }
+/* the rack as the person left it; with new tiles it is put in order again, as in MAGPIEdx */
+static void rack_refill(const u8 *r) { u8 i, fresh = 0, c[27]; for (i = 0; i < 27; i++) c[i] = r[i]; for (i = 0; i < 7; i++) if (slot[i] != 255) { if (used[i] || !c[slot[i]]) slot[i] = 255; else c[slot[i]]--; used[i] = 0; } for (i = 0; i < 7; i++) if (slot[i] == 255) { u8 t; for (t = 0; t < 27; t++) if (c[t]) { c[t]--; slot[i] = t; fresh = 1; break; } } rmark = 0; held = 255; if (fresh) arrange(); }
+static void mix(void) { u8 i; for (i = 6; i; i--) swap_slots(i, (u8)((v_ticks() * 7U + i * 13U + slot[i]) % (i + 1U))); }
+static void slot_to(u8 from, u8 before_) { u8 to = before_ > from ? before_ - 1 : before_; while (from < to) { swap_slots(from, from + 1); from++; } while (from > to) { swap_slots(from, from - 1); from--; } }
+/* ---- tiles on the board ---- */
+static u8 beyond(u8 i) { return (i & 15) == 15 || i >= 240; }
+static u8 laid_at(u8 i) { u8 k; for (k = 0; k < np; k++) if (psq[k] == i) return k; return 255; }
+static u8 open_(u8 i) { return !let[0][i] && laid_at(i) == 255; }
+static void preview(void) { pvr = E_LINE; if (np) pvr = check_play(psq, ptile, np, &pv); if (!np) say("", 3); else if (pvr == E_LINE) say("NOT IN ONE LINE", 3); else if (pvr == E_GAP) say("THERE IS A GAP", 3); else if (pvr == E_TOUCH) say(onboard ? "MUST TOUCH A TILE" : "MUST COVER THE CENTER", 3); else say("", 3); }
+static void take(u8 k) { used[pslot[k]] = 0; np--; for (; k < np; k++) { psq[k] = psq[k + 1]; ptile[k] = ptile[k + 1]; pslot[k] = pslot[k + 1]; } }
+static void take_all(void) { while (np) take(np - 1); rmark = 0; }
+static void put_tile(u8 sq, u8 tile, u8 s) { if (np == 7 || !open_(sq) || used[s] || slot[s] == 255) return; psq[np] = sq; ptile[np] = tile; pslot[np++] = s; used[s] = 1; if (held == s) held = 255; }
+static u8 has(u8 t) { u8 i; for (i = 0; i < 7; i++) if (slot[i] == t && !used[i]) return i; return 255; }
+static void advance(void) { u8 i = cur; do i += tarrow == 2 ? 16 : 1; while (!beyond(i) && !open_(i)); if (beyond(i)) tarrow = 0; else cur = i; }
+#ifdef PSPUI                    /* the letters stand in rows of six; it begins at E, whatever the board: no hint */
+static u8 letter_wanted(void) { u8 was = side, r = 0, p = letterpick = 4; Event e; side = P_LETTERS; modal++; say("A LETTER FOR THE BLANK", 1); for (;;) { letterpick = p; wait_event(&e); if (e.type != IN_KEY) continue; if (e.key == KEY_ESC) break; if (e.key == KEY_ENTER) { r = p + 1; break; }
+    if (e.key == KEY_LEFT) p = p ? p - 1 : 25; else if (e.key == KEY_RIGHT) p = p < 25 ? p + 1 : 0; else if (e.key == KEY_UP) p = p > 5 ? p - 6 : p < 2 ? p + 24 : p + 18; else if (e.key == KEY_DOWN) p = p < 20 ? p + 6 : p % 6; } modal--; side = was; say("", 3); return r; }
+#else
+static u8 letter_wanted(void) { u8 was = side, r = 0; Event e; side = P_LETTERS; modal++; say("A LETTER FOR THE BLANK", 1); for (;;) { wait_event(&e); if (e.type != IN_KEY) continue; if (e.key == KEY_ESC) break; if (e.key >= 'a' && e.key <= 'z' && !(e.mods & (MOD_CTRL | MOD_ALT))) { r = e.key - 96; break; } } modal--; side = was; say("", 3); return r; }
+#endif
+/* a tile from the rack to a square; a blank asks its letter */
+static void drop_tile(u8 s, u8 sq) { u8 t = slot[s]; if (t == 255 || used[s] || !open_(sq)) return; held = 255; if (!t) { t = letter_wanted(); if (!t) { preview(); return; } t |= BLANK; } put_tile(sq, t, s); if (tarrow && cur == sq) advance(); preview(); }
+static void type_letter(u8 l, u8 blank) { u8 s, b = has(0); s = has(l); if (blank && b != 255) s = 255; if (s != 255) put_tile(cur, l, s); else if (b != 255) put_tile(cur, l | BLANK, b); else return; advance(); preview(); }
+#ifdef PSPUI                    /* the pad's arrow is always there in the person's turn */
+static u8 cur_near(void);
+#define PADARROW (myturn && viewn == 255 && cur_near())
+#else
+#define PADARROW 0
+#endif
+#ifdef PSPUI                    /* the arrow to the nearest free square, if it is on a tile */
+static u8 cur_near(void) { u8 i, b = 255, k = 255; s16 r, c; if (open_(cur)) return 1; for (i = 0; i < 240; i++) if (!beyond(i) && open_(i)) { r = (i >> 4) - (cur >> 4); c = (i & 15) - (cur & 15); if (r < 0) r = -r; if (c < 0) c = -c; if (r + c < b) { b = r + c; k = i; } } if (k == 255) return 0; cur = k; return 1; }
+#endif
+/* ---- the move box: 8D RETAINS, ex ABC, pass ---- */
+#define B_OK 0
+#define B_PART 1                /* not a move yet */
+#define B_OFF 2                 /* runs off the board */
+#define B_TILE 3                /* not on the rack */
+#define B_CLASH 4               /* another tile lies there */
+#define B_EX 5
+#define B_PASS 6
+static u8 bad;                  /* the letter it is about */
+static u8 word_is(const char *w) { u8 i; for (i = 0; w[i]; i++) if (i >= bn || (box[i] & 0xDF) != w[i]) return 0; return i == bn || box[i] == ' ' ? i : 0; }
+static u8 box_read(void) { u8 i = 0, r = 0, c = 255, d, t, sq, n; take_all(); while (i < bn && box[i] == ' ') i++; if (word_is("PASS")) return B_PASS; if ((n = word_is("EX")) != 0 || (n = word_is("EXCH")) != 0 || (n = word_is("EXCHANGE")) != 0) { for (i = n; i < bn; i++) { if (box[i] == ' ') continue; t = box[i] == '?' || box[i] == '.' ? 0 : (u8)((box[i] & 0xDF) - 64); if (t > 26) return B_PART; for (d = 0; d < 7; d++) if (slot[d] == t && !(rmark >> d & 1)) break; if (d == 7) { bad = t; return B_TILE; } rmark |= 1 << d; } return rmark ? B_EX : B_PART; }
+  d = !(box[i] >= '0' && box[i] <= '9'); if (d) c = (box[i++] & 0xDF) - 'A'; while (i < bn && box[i] >= '0' && box[i] <= '9') r = (u8)(r * 10 + box[i++] - '0'); if (!d && i < bn) c = (box[i++] & 0xDF) - 'A'; if (i > bn || !r || c == 255) return B_PART; if (r > 15 || c > 14) return B_OFF; if (i < bn && box[i] != ' ') return B_PART; sq = (u8)((r - 1) << 4 | c); n = 0;
+  for (; i < bn; i++) { if (box[i] == ' ' || box[i] == '(' || box[i] == ')') continue; if (beyond(sq)) return B_OFF; if (let[0][sq]) { if (box[i] != '.' && (box[i] & 0xDF) - 64 != (let[0][sq] & 31)) return B_CLASH; } else { u8 s; if (box[i] == '.' || box[i] == '?') return B_CLASH; t = (box[i] & 0xDF) - 64; s = box[i] >= 'a' ? 255 : has(t); if (s != 255) put_tile(sq, t, s); else if ((s = has(0)) != 255) put_tile(sq, t | BLANK, s); else if ((s = has(t)) != 255) put_tile(sq, t, s); else { bad = t; return B_TILE; } } n++; sq += d ? 16 : 1; }
+  return n ? B_OK : B_PART; }
+static void box_say(u8 r) { if (r == B_OFF) say("THAT IS OFF THE BOARD", 2); else if (r == B_CLASH) say("THERE IS ANOTHER LETTER", 2); else if (r == B_TILE) { s_start(); s_str("NO "); s_ch(bad ? '@' + bad : '?'); s_str(" ON THE RACK"); say(line, 2); } else if (r == B_OK) preview(); else say("", 3); }
+static void box_key(char c) { if (bn < 26) { box[bn++] = c; box[bn] = 0; } box_say(box_read()); }
+static void clear_all(void) { take_all(); tarrow = PADARROW; held = 255; bn = 0; box[0] = 0; preview(); }
+/* ---- plays ---- */
+static u8 try_play(void) { u8 i; if (!np) { say("NO MOVE YET", 3); return 0; } pvr = check_play(psq, ptile, np, &pv); if (pvr == OK) return 1; if (pvr != E_WORD) { preview(); return 0; } s_start(); for (i = 0; i < 16 && badword[i]; i++) s_ch('@' + badword[i]); s_str(" IS NOT A WORD"); say(line, 2); return 0; }
+static u8 exchange_marked(void) { u8 i, n = 0; if (G.nbag < 7) { say("UNDER 7 TILES IN THE BAG", 2); return 0; } for (i = 0; i < 16; i++) pv.t[i] = 0; for (i = 0; i < 7; i++) if ((rmark >> i & 1) && slot[i] != 255) { pv.t[n++] = slot[i]; used[i] = 1; } if (!n) return 0; pv.dir = EXCHANGE; pv.sq = 0; pv.score = 0; pv.len = pv.n = n; pv.eq = leave_after(&pv); return 1; }
+static u8 pass(void) { u8 i; take_all(); for (i = 0; i < 16; i++) pv.t[i] = 0; pv.dir = PASS; pv.sq = pv.len = pv.n = 0; pv.score = 0; pv.eq = 0; return 1; }
+static u8 commit(void) { u8 r; if (!bn) return try_play(); r = box_read(); if (r == B_EX) return exchange_marked(); if (r == B_PASS) return pass(); if (r == B_OK) return try_play(); if (r == B_PART) say("LIKE 8D WORD OR ex ABC", 3); else box_say(r); return 0; }
+/* EXCHANGE in the menu: tiles marked by click, by letter, or with the arrows and Space */
+static u8 choose_exchange(void) { Event e; u8 s, k; if (G.nbag < 7) { say("UNDER 7 TILES IN THE BAG", 2); return 0; } clear_all(); choosing = 1; modal++; say("MARK TILES TO EXCHANGE", 1);
+  for (;;) { wait_event(&e); s = 255; if (e.type == IN_DOWN) s = hit_slot(e.x, e.y); else if (e.type == IN_KEY) { k = e.key; if (k == KEY_ESC) { rmark = 0; s = 254; } else if (k == KEY_ENTER) { if (exchange_marked()) { choosing = 0; modal--; held = 255; return 1; } say("MARK A TILE FIRST", 3); } else if (k == KEY_LEFT || k == KEY_RIGHT) held = held == 255 ? 0 : (u8)((held + (k == KEY_LEFT ? 6 : 1)) % 7); else if (k == ' ' && held != 255) s = held;
+#ifdef PSPUI
+      else if (k == ' ') held = 0; else if (k >= KEY_SLOT && k < KEY_SLOT + 7) s = k - KEY_SLOT;
+#endif
+      else if ((k >= 'a' && k <= 'z') || k == '?') { u8 t = k == '?' ? 0 : k - 96, i; for (i = 0; i < 7 && s == 255; i++) if (slot[i] == t && !(rmark >> i & 1)) s = i; for (i = 0; i < 7 && s == 255; i++) if (slot[i] == t) s = i; } }
+    if (s == 254) { choosing = 0; modal--; held = 255; preview(); return 0; } if (s < 7 && slot[s] != 255) rmark ^= 1 << s; } }
+/* ---- an earlier turn looked at during the game ---- */
+static void look_at(u8 n) { static u8 r[27], own[7]; u8 i; clear_all(); if (viewn == 255) { if (n >= G.n) return; for (i = 0; i < 7; i++) own[i] = slot[i]; } if (n >= G.n) { viewn = 255; hl = 0; game_goto(G.n); see(); tarrow = PADARROW; if (G.n) { last = G.t[G.n - 1].p; hl = &last; } for (i = 0; i < 7; i++) slot[i] = own[i]; say("", 3); return; } viewn = n; tarrow = 0; hl = 0; game_goto(n); see(); last = G.t[n].p; hl = &last; if (whose(n) == you) { unpack_rack(&G.t[n], r); rack_show(r); } else for (i = 0; i < 7; i++) slot[i] = 255; s_start(); s_str("TURN "); s_num(n + 1, 0); s_str(" OF "); s_num(G.n, 0); say(line, 1); }
+/* ---- options ---- */
+static const char *const plnames[5] = {"SIM 1 PLY", "SIM 2 PLIES", "SIM 3 PLIES", "SIM 4 PLIES", "SIM 5 PLIES"}, *const marks[5] = {"BLANKS INSET SQUARE", "BLANKS THIN CIRCLE", "BLANKS COLOR ONLY", "BLANKS TINTED DISC", "BLANKS TINTED TILE"}, *const thick[5] = {"MARK THICKNESS AUTO", "MARK THICKNESS 1", "MARK THICKNESS 2", "MARK THICKNESS 3", "MARK THICKNESS 4"}, *const modes[8] = {"CGA 320X200 4 COLORS", "CGA 640X200 2 COLORS", "HERCULES 720X348", "EGA 640X350 16 COLORS", "VGA 640X480 16 COLORS", "SVGA 640X480 256", "SVGA 800X600 256", "SVGA 1024X768 256"};
+u8 mode_try(u8 m) { u8 ok;
+#ifdef FONTLOAD
+  if (!fonts_for(m)) return 0;
+#endif
+  ok = vid_set(m); if (!ok) return 0; in_screen(vid.l->w, vid.l->h); show_all(); return 1; }
+static void newmode(void) { u8 m, n = 0, id[8], k, old = vid.mode; for (m = 0; m < NMODES; m++) if (vid.modes >> m & 1) { id[n] = m; mitem[n++] = modes[m]; } for (k = 0; k + 1 < n && id[k] != old; k++) ; k = menu("SCREEN", n, k); if (k >= 254 || id[k] == old) return; m = id[k];
+  if (!mode_try(m)) { mode_try(old); say("THE CARD REFUSES THAT", 2); return; } limit = 15 * 60; mitem[0] = "NO"; mitem[1] = "YES"; k = side == P_TITLE; if (k) side = P_HIST; m = menu("KEEP THIS SCREEN?", 2, 1); limit = 0; if (k) side = P_TITLE; if (m != 1) mode_try(old); opt.mode = vid.mode; opt_save(); }
+#ifdef BIGMODES
+static u8 big(void) { return vid.mode >= M_S640; }
+#else
+#define big() 0
+#endif
+static void tiles(void) { u8 k = 0, n; for (;;) { n = 0; if (big()) { mitem[n++] = opt.raised ? "TILES RAISED" : "TILES FLAT"; mitem[n++] = marks[opt.mark]; if (opt.mark < 2) mitem[n++] = thick[opt.line]; mitem[n++] = opt.plain ? "PREMIUMS PLAIN" : "PREMIUMS FILLED"; } mitem[n++] = (big() ? !opt.upper : opt.lower) ? "BLANKS LOWER CASE (e)" : "BLANKS UPPER CASE (E)"; mitem[n++] = "BACK"; if (k >= n) k = n - 1; k = menu("TILES", n, k); if (k >= n - 1) return; if (!big()) opt.lower ^= 1; else { u8 j = opt.mark < 2 ? k : k < 2 ? k : k + 1; if (j == 0) opt.raised ^= 1; else if (j == 1) opt.mark = opt.mark == 4 ? 0 : opt.mark + 1; else if (j == 2) opt.line = opt.line == 4 ? 0 : opt.line + 1; else if (j == 3) opt.plain ^= 1; else opt.upper ^= 1; } show_all(); opt_save(); } }
+/* how long a turn is simulated before it waits to be told to go on */
+#ifdef LAZY                     /* a sample takes seconds here: no time limit, but so many samples for each of the plays, and as many again each time more is asked for */
+static const char *const simnames[5] = {"SIM 10 ITERS EACH", "SIM 20 ITERS EACH", "SIM 50 ITERS EACH", "SIM 100 ITERS EACH", "SIM WITHOUT END"}; static const u16 simtimes[5] = {0, 0, 0, 0, 0}; static const u8 simeach[5] = {10, 20, 50, 100, 0};
+#else
+static const char *const simnames[5] = {"SIM 1 MINUTE", "SIM 5 MINUTES", "SIM WITHOUT END", "SIM 15 SECONDS", "SIM 30 SECONDS"}; static const u16 simtimes[5] = {3600, 18000, 0, 900, 1800}; static const u8 simeach[5] = {0, 0, 0, 0, 0};
+#endif
+u16 simto; u8 simrounds = 1;    /* samples to stop at, 0 none; in the summary, how many times every turn is to have its number */
+/* the samples a turn with a plays stops at after n, 0 for no such limit; and how many plays turn i has: the best, and the one made */
+u16 simnext(u16 n, u8 a) { u16 k = (u16)simeach[opt.simtime] * a; if (!k) return 0; k *= n / k + 1; return k > SIMMAX ? SIMMAX : k; }
+u8 simarms(u8 i) { const Best *b = best_of(i); u8 k; for (k = 0; k < b->n; k++) if (same_play(&b->p[k], &G.t[i].p)) return b->n; return b->n + 1; }
+u16 simwant(u8 i) { u32 k = (u32)simrounds * simeach[opt.simtime] * simarms(i); return k > SIMMAX ? SIMMAX : (u16)k; }
+u16 had[(MAXTURNS + 1) / 2]; u8 hadplies, passed; static u16 simfrom; static u8 simnew;       /* simnew: there are figures that are not in the file */
+u16 simroom(void) { return simtimes[opt.simtime]; }
+u16 simat;       /* simgone() as the bar shows it: read once for a drawing */
+u16 simgone(void) { return (u16)(v_ticks() - simfrom); }
+static void sims_keep(void) { if (simnew && !slow_disk) { sims_save(); simnew = 0; } }
+/* turn i has had t more */
+static void hasgot(u8 i, u16 t) { u16 *h = &had[i >> 1]; if (hadplies != plies) { memset(had, 0, sizeof had); hadplies = plies; } if (simdone || sim.n >= SIMMAX) *h = 0xFFFF; else if (*h != 0xFFFF) { *h = (u16)(0xFFF0u - *h) < t ? 0xFFF0 : *h + t; } }
+#ifdef PSPUI
+static void options(void) { u8 k = 0, n; const char *keep[14]; u8 i, was = msel; for (i = 0; i < 14; i++) keep[i] = mitem[i];
+  for (;;) { mitem[0] = opt.light ? "COLORS LIGHT" : "COLORS DARK"; mitem[1] = opt.nolabels ? "PREMIUM LABELS OFF" : "PREMIUM LABELS ON"; mitem[2] = opt.nopoints ? "POINTS ON TILES OFF" : "POINTS ON TILES ON"; mitem[3] = opt.vowels ? "RACK VOWELS FIRST" : "RACK A TO Z"; mitem[4] = opt.styled ? "PLAYS STYLED" : "PLAYS WITH BRACKETS"; mitem[5] = plnames[plies - 1]; mitem[6] = simnames[opt.simtime]; mitem[7] = "TILES"; mitem[8] = opt.spare2[0] ? S_O " OK, " S_X " BACK" : S_X " OK, " S_O " BACK"; mitem[9] = "BACK"; k = menu("OPTIONS", n = 10, k);
+    if (k == 0) opt.light ^= 1; else if (k == 1) opt.nolabels ^= 1; else if (k == 2) opt.nopoints ^= 1; else if (k == 3) { opt.vowels ^= 1; arrange(); } else if (k == 4) opt.styled ^= 1; else if (k == 5) plies = plies == MAXPLIES ? 1 : plies + 1; else if (k == 6) { opt.simtime = opt.simtime == 4 ? 0 : opt.simtime + 1; passed = 0; } else if (k == 7) tiles(); else if (k == 8) opt.spare2[0] ^= 1; else break; if (k < 3) show_all(); opt_save(); } for (i = 0; i < 14; i++) mitem[i] = keep[i]; msel = was; }
+#else
+static void options(void) { u8 k = 0, n; const char *keep[14]; u8 i, was = msel; for (i = 0; i < 14; i++) keep[i] = mitem[i];
+  for (;;) { mitem[0] = opt.light ? "COLORS LIGHT" : "COLORS DARK"; mitem[1] = opt.nolabels ? "PREMIUM LABELS OFF" : "PREMIUM LABELS ON"; mitem[2] = opt.nopoints ? "POINTS ON TILES OFF" : "POINTS ON TILES ON"; mitem[3] = opt.vowels ? "RACK VOWELS FIRST" : "RACK A TO Z"; mitem[4] = plnames[plies - 1]; mitem[5] = simnames[opt.simtime]; mitem[6] = "TILES"; mitem[7] = "SCREEN"; n = 8; if (big()) mitem[n++] = opt.sharp ? "ANTIALIASING OFF" : "ANTIALIASING ON";
+#ifndef NOWEIGHTS
+    if (HASWEIGHTS) mitem[n++] = opt.styled ? "PLAYS STYLED" : "PLAYS WITH BRACKETS";
+#endif
+    mitem[n++] = "BACK"; k = menu("OPTIONS", n, k);
+    if (k == 0) opt.light ^= 1; else if (k == 1) opt.nolabels ^= 1; else if (k == 2) opt.nopoints ^= 1; else if (k == 3) { opt.vowels ^= 1; arrange(); } else if (k == 4) plies = plies == MAXPLIES ? 1 : plies + 1; else if (k == 5) { opt.simtime = opt.simtime == 4 ? 0 : opt.simtime + 1; passed = 0; } else if (k == 6) tiles(); else if (k == 7) newmode(); else if (k == 8 && big()) opt.sharp ^= 1; else if (HASWEIGHTS && k == n - 2) opt.styled ^= 1; else break; if (k < 3 || (k == 8 && big())) show_all(); opt_save(); } for (i = 0; i < 14; i++) mitem[i] = keep[i]; msel = was; }
+#endif
+#ifdef HEATMAP
+/* the heat map's page, over the review. The simulation goes on behind it, and the board shows each choice at once. As in MAGPIEdx, choosing a turn or bingos shows the map */
+static void heatmenu(void) { static char pl[16]; u8 k = 0, n; for (;;) { n = sim.n && sim.turn == at ? sim.plies : plies; s_start(); s_str("PLY "); s_num((opt.heatply < n ? opt.heatply : n - 1) + 1, 0); s_str(" OF "); s_num(n, 0); { u8 i; for (i = 0; i < 15 && line[i]; i++) pl[i] = line[i]; pl[i] = 0; }
+    mitem[0] = opt.noheat ? "HEAT MAP OFF" : "HEAT MAP ON"; mitem[1] = pl; mitem[2] = opt.heatseven ? "BINGOS ONLY" : "ALL PLAYS"; mitem[3] = "BACK"; k = menu(heat_title, 4, k); if (k > 2) return;
+    if (k == 0) opt.noheat ^= 1; else { opt.noheat = 0; if (k == 1) opt.heatply = opt.heatply + 1 < n ? opt.heatply + 1 : 0; else opt.heatseven ^= 1; } opt_save(); } }
+#endif
+static void paused(void) { u8 r = running, was = side; Event e; clock_run(); running = 0; side = P_PAUSE; modal++; do wait_event(&e); while (e.type != IN_DOWN && !(e.type == IN_KEY && (e.key == KEY_ENTER || e.key == KEY_ESC || e.key == 'p' || e.key == ' '))); modal--; side = was; before = v_ticks(); running = r; }
+/* ---- the person's turn: keys ---- */
+static void ask_blank(void) { u8 b = has(0), t; if (b == 255) return; t = letter_wanted(); if (t) { put_tile(cur, t | BLANK, b); advance(); } preview(); }
+#ifdef PSPUI
+static void unseen_page(void); static u8 game_menu(void) { u8 m; static const char *const it[] = {"PLAY THE MOVE", "EXCHANGE", "PASS", "LOOK BACK", "SORT RACK", "OPTIONS", "KEYS", "PAUSE", "NEW GAME", "LEAVE MAGPIE"}; for (m = 0; m < 10; m++) mitem[m] = it[m]; m = menu("MENU", 10, np ? 0 : 1);
+  switch (m) { case 0: return commit(); case 1: return choose_exchange(); case 2: if (sure("PASS?")) return pass(); break; case 3: if (G.n) look_at(G.n - 1); break; case 4: arrange(); break; case 5: options(); break; case 6: keylist(); break; case 7: paused(); break; case 8: if (sure("NEW GAME?")) leave = 1; break; case 9: if (sure("LEAVE MAGPIE?")) leave = 2; } return 0; }
+#else
+static u8 game_menu(void) { u8 m; static const char *const it[] = {"PLAY THE MOVE", "EXCHANGE", "PASS", "UNSEEN TILES", "MIX RACK", "SORT RACK", "OPTIONS", "KEYS", "PAUSE", "NEW GAME", "LEAVE MAGPIE"}; for (m = 0; m < 11; m++) mitem[m] = it[m]; m = menu("MENU", 11, np || bn ? 0 : 1);
+  switch (m) { case 0: return commit(); case 1: return choose_exchange(); case 2: if (sure("PASS?")) return pass(); break; case 3: { Event e; side = P_UNSEEN; modal++; do wait_event(&e); while (e.type != IN_KEY && e.type != IN_DOWN); modal--; side = P_HIST; break; } case 4: mix(); break; case 5: arrange(); break; case 6: options(); break; case 7: keylist(); break; case 8: paused(); break; case 9: if (sure("NEW GAME?")) leave = 1; break; case 10: if (sure("LEAVE MAGPIE?")) leave = 2; } return 0; }
+#endif
+static void unseen_page(void) { Event e; side = P_UNSEEN; modal++; do wait_event(&e); while (e.type != IN_KEY && e.type != IN_DOWN); modal--; side = P_HIST; }
+static void step(u8 key) { u8 i = cur, d = key == KEY_LEFT ? 255 : key == KEY_RIGHT ? 1 : key == KEY_UP ? 240 : 16; if (bn) { bn = 0; box[0] = 0; take_all(); } if (!tarrow) { tarrow = 1; if (!open_(cur)) { 
+#ifdef PSPUI
+    cur_near();
+#else
+    for (i = 0; i < 240 && (beyond(i) || !open_(i)); i++) ; cur = i;
+#endif
+  } return; } do i += d; while (!beyond(i) && !open_(i)); if (!beyond(i)) cur = i; }
+#ifdef PSPUI
+/* the rack's tile s to the arrow's square, or back if it is laid. go: the next tile is held after it */
+static void lay(u8 s, u8 go) { u8 k; if (slot[s] == 255) return; if (used[s]) { for (k = 0; k < np && pslot[k] != s; k++) ; cur = psq[k]; if (!tarrow) tarrow = 1; take(k); preview(); return; }
+  if (!tarrow || !open_(cur)) { tarrow = 0; step(KEY_RIGHT); if (!open_(cur)) return; } drop_tile(s, cur); held = 255; if (go) { for (k = 0; k < 7; k++, s = (u8)((s + 1) % 7)) if (slot[s] != 255 && !used[s]) { held = s; break; } } }
+#endif
+static u8 on_key(const Event *e) { u8 k = e->key, c = (e->mods & MOD_CTRL) != 0; 
+  if (c || k == KEY_PGUP || k == KEY_PGDN) { u8 v = viewn == 255 ? G.n : viewn; switch (k) { case 'j': mix(); return 0; case 'k': arrange(); return 0; case 'p': paused(); return 0; case KEY_ENTER: break; case KEY_LEFT: case KEY_RIGHT: if (held == 255) held = 0; if (k == KEY_LEFT ? held > 0 : held < 6) swap_slots(held, k == KEY_LEFT ? held - 1 : held + 1); return 0;
+      case ',': options(); return 0; case 'f': if (e->mods & MOD_SHIFT) v = G.n; else if (v < G.n) v++; look_at(v); return 0; case KEY_PGDN: if (v < G.n) v++; look_at(v); return 0; case KEY_END: look_at(G.n); return 0; case 'b': if (e->mods & MOD_SHIFT) v = 0; else if (v) v--; look_at(v); return 0; case KEY_PGUP: if (v) v--; look_at(v); return 0; case KEY_HOME: look_at(0); return 0; default: return 0; } }
+#ifdef PSPUI
+  { u8 i, s; if (k == KEY_PREV || k == KEY_NEXT) { if (viewn != 255) look_at(k == KEY_PREV ? viewn ? viewn - 1 : 0 : viewn + 1); return 0; }
+    if (viewn == 255) switch (k) { case KEY_UNSEEN: unseen_page(); return 0; case KEY_CLEAR: clear_all(); return 0;
+      case KEY_LEFT: case KEY_RIGHT: if (held == 255) break; for (i = 0, s = held; i < 7; i++) { s = (u8)((s + (k == KEY_LEFT ? 6 : 1)) % 7); if (slot[s] != 255 && !used[s]) break; } held = s; return 0;
+      case KEY_UP: case KEY_DOWN: held = 255; break;
+      case KEY_ESC: if (held != 255) held = 255; else if (np) { cur = psq[np - 1]; take(np - 1); if (!tarrow) tarrow = 1; preview(); } return 0;
+      case KEY_LAY: if (held == 255 || used[held] || slot[held] == 255) { for (i = 0; i < 7 && (used[i] || slot[i] == 255); i++) ; held = i < 7 ? i : 255; return 0; } lay(held, 1); return 0;
+      default: if (k >= KEY_SLOT && k < KEY_SLOT + 7) { lay(k - KEY_SLOT, 0); return 0; } }
+    if (k == KEY_UP || k == KEY_DOWN || k == KEY_LEFT || k == KEY_RIGHT) { if (viewn != 255) look_at(G.n); step(k); return 0; } }
+#endif
+  if (e->mods & MOD_ALT) return 0; if (k == KEY_F10) { if (viewn != 255) look_at(G.n); return game_menu(); } if (viewn != 255) { look_at(G.n); if (k == KEY_ESC || k == KEY_ENTER) return 0; }
+  switch (k) { case KEY_ENTER: return commit(); case KEY_ESC: clear_all(); return 0; case KEY_TAB: if (bn) clear_all(); if (tarrow) tarrow = 3 - tarrow; else step(KEY_TAB); return 0;
+    case KEY_DOWN: if (np) { clear_all(); return 0; } case KEY_UP: case KEY_LEFT: case KEY_RIGHT: if (!np) step(k); return 0;
+    case KEY_BACK: if (bn) { box[--bn] = 0; box_say(box_read()); } else if (np) { cur = psq[np - 1]; take(np - 1); if (!tarrow) tarrow = 1; preview(); } else if (tarrow) { u8 i = cur, d = tarrow == 2 ? 16 : 1; for (;;) { if (d == 16 ? i < 16 : !(i & 15)) return 0; i -= d; if (open_(i)) { cur = i; return 0; } } } return 0;
+    case ' ': if (tarrow) { u8 o = cur; u8 a = tarrow; advance(); if (!tarrow) { tarrow = a; cur = o; } } else if (bn) box_key(' '); return 0; }
+  held = 255; if (tarrow) { if (k == '?') ask_blank(); else if (k >= 'a' && k <= 'z') type_letter(k - 96, e->mods & MOD_SHIFT); return 0; }
+  if (k >= 'a' && k <= 'z') { if (np && !bn) return 0; box_key(e->mods & MOD_SHIFT ? k : k - 32); } else if ((k >= '0' && k <= '9') || k == '.' || k == '(' || k == ')' || k == '?') { if (np && !bn) return 0; box_key(k); } return 0; }
+/* ---- and the mouse ---- */
+static u8 downs, downq; static s16 dx0, dy0, gx, gy;
+static void tap_square(u8 i) { u8 k; if (let[0][i]) return; k = laid_at(i); if (bn) { bn = 0; box[0] = 0; } if (k != 255) { take(k); preview(); return; } if (held != 255) { drop_tile(held, i); return; } if (tarrow && cur == i) { tarrow = tarrow == 1 ? 2 : 0; return; } cur = i; if (!tarrow) tarrow = 1; }
+static void drag_to(s16 x, s16 y) { s16 m; drag.x = x - gx; drag.y = y - gy; drag.target = drag.caret = 255; m = hit_square(x, y); if (m != 255) { if (!let[0][m] && (laid_at((u8)m) == 255)) drag.target = (u8)m; return; } if (hit_slot(x, y) != 255 && drag.slot != 255) drag.caret = rack_gap(drag.x + vid.l->tw / 2, drag.slot); else if (hit_slot(x, y) != 255) drag.target = 254; }
+static void on_mouse(const Event *e) { u8 k, s, q; const Layout *l = vid.l; if (e->type == IN_DOWN) { if (viewn != 255) { look_at(G.n); downs = downq = 255; dx0 = -1; return; } dx0 = e->x; dy0 = e->y; downs = hit_slot(e->x, e->y); downq = hit_square(e->x, e->y); if (downs != 255 && (slot[downs] == 255 || used[downs])) downs = 254; return; }
+  if (dx0 < 0) return;
+  if (e->type == IN_MOVE) { if (drag.on) { drag_to(e->x, e->y); return; } { s16 a = e->x - dx0, b = e->y - dy0, w = l->w == 320 ? 3 : 5, h = l->h == 200 ? 2 : l->h < 400 ? 4 : 5; if (a < 0) a = -a; if (b < 0) b = -b; if (a < w && b < h) return; } 
+    k = downq == 255 ? 255 : laid_at(downq); if (downs < 7) { drag.on = 1; drag.slot = downs; drag.sq = 255; drag.tile = slot[downs]; } else if (k != 255) { drag.on = 1; drag.slot = 255; drag.sq = downq; drag.tile = ptile[k]; } else { dx0 = -1; return; } held = 255; if (bn) { bn = 0; box[0] = 0; } gx = l->tw / 2; gy = l->th / 2; drag_to(e->x, e->y); return; }
+  /* the button is up */
+  dx0 = -1; if (drag.on) { drag_to(e->x, e->y); drag.on = 0; if (drag.slot != 255) { if (drag.target < 240) drop_tile(drag.slot, drag.target); else if (drag.caret != 255) slot_to(drag.slot, drag.caret); } else { k = laid_at(drag.sq); if (drag.target < 240) { psq[k] = drag.target; preview(); } else if (drag.target == 254) { take(k); preview(); } } drag.target = drag.caret = 255; return; }
+  s = hit_slot(e->x, e->y); q = hit_square(e->x, e->y); if (s < 7 && s == downs) { held = held == s ? 255 : s; return; } if (q != 255 && q == downq) tap_square(q); }
+/* returns 1 with the play in pv, 0 when the game is left */
+static u8 person(void) { Event e; myturn = 1; clear_all(); dx0 = -1; say(G.n ? "YOUR TURN" : "YOU START", 1); for (;;) { u8 r = 0; wait_event(&e); if (leave) break; if (drag.on) { if (e.type == IN_KEY && e.key == KEY_ESC) { drag.on = 0; drag.target = drag.caret = 255; dx0 = -1; continue; } if (e.type == IN_KEY) continue; }
+    if (e.type == IN_ITEM) { if (e.key == 254) { side = P_UNSEEN; modal++; do wait_event(&e); while (e.type != IN_KEY && e.type != IN_DOWN); modal--; side = P_HIST; } else look_at(e.key); } else if (e.type == IN_KEY) r = on_key(&e); else on_mouse(&e); if (r && !leave) { myturn = 0; tarrow = 0; bn = 0; box[0] = 0; held = 255; rmark = 0; return 1; } }
+  if (viewn != 255) look_at(G.n); clear_all(); myturn = 0; tarrow = 0; return 0; }
+
+/* ---- MAGPIE's turn ---- */
+static u8 blank_letters(void) {
+#if LOWTIME
+  s16 l = G.left[G.turn]; u8 low = LOWTIME; if (!running || (!rk[0] && (inbag || !orack[0]))) return 0; if (rk[0] > 1) low += low >> 1; if (l < low) return 1; l -= low; if (l < low) return 4; l -= low; return l < low ? 8 : 0;
+#else
+  return 0;
+#endif
+  }
+#ifdef LIMITS
+/* The target ends a search by an interrupt once it has had its time: limit_on() in 60ths of a second, limit_off() tells whether it had to. With clocks each search takes an eighth
+   of what is left at most, an endgame a quarter, so that there is always something left for the next */
+volatile u8 cutplay;
+static u16 allowed_(s16 most, u8 part) { s16 l = G.left[G.turn]; if (!running) return (u16)most * 60U; if (l < 8) return 6; l = l > 1000 ? 995 : l - 5; l = l * (60 / part); return (u16)(l > most * 60 ? most * 60 : l); }
+static void magpie(void) { static Play p; say("MAGPIE IS THINKING", 3); show(); wanted = 1; blanks = blanktry = rk[0] > 1 ? TWOBLANK : 0; endlim = 0; bagtry = bagdone = 0;
+  if (!inbag) { endlim = ENDPLAY; endtry = endtry_play = MAXTOP < 16 ? MAXTOP : 16; blanks = blanktry = 0; limit_on(allowed_(ENDMOST, 4)); endgame(0, endlim); endlim = endused; } else { limit_on(allowed_(MOVEMOST, 8)); generate(); }
+  cutplay = limit_off(); blanks = 0; p = top[0]; game_commit(&p); clock_run(); running = 0; }
+#else
+static void magpie(void) { static Play p; s16 l = G.left[G.turn]; u8 s = BAGTIME; say("MAGPIE IS THINKING", 3); show(); nseed = rnd(256); nseed |= rnd(256) << 8; nerf = opt.level; wanted = 1; blanks = blanktry = blank_letters(); endlim = 0; bagtry = bagdone = 0;
+  if (!nerf && !inbag) { endlim = ENDPLAY; endtry = endtry_play = MAXTOP < 16 ? MAXTOP : 16; endticks = 3600; if (running) { if (l < 8) endlim = 0; else if (LOWTIME && (l >> 2) < (s16)endlim) endlim = (COUNT)(l >> 2); endticks = l < 8 ? 0 : (u16)(l > 360 ? 360 : l) * 10; } } if (running && l < 3 * BAGTIME) s = (u8)(l < 0 ? 0 : l / 3);
+  if (endlim) { endgame(0, endlim); endlim = endused; endticks = 0; } else if (!nerf && inbag == 1 && (!running || l >= PEGTIME)) { bagtry = BAGPLAYS; bagdone = onebag(bagtry, G.turn, G.score[G.turn] - G.score[1 - G.turn], (u16)s * 60, 0); } else generate(); nerf = 0; blanks = 0; p = top[0]; clock_run(); running = 0; game_commit(&p); }
+#endif
+
+/* ---- looking back ---- */
+static u8 analyze(u8 n, COUNT budget) { u8 i; Best *b;
+#ifdef FEWBEST
+  best_claim(n);
+#endif
+  b = best_of(n); endtry = MAXTOP; endrev = budget;
+#ifdef LIMITS
+  { u8 z = 0; for (i = 0; i < 7; i++) if (!G.t[n].rack[i]) z++; blanks = z > 1 ? TWOBLANK : 0; } cutkeys = 1; simcut = 0; game_analyze(n, NBEST); i = simcut; blanks = 0; cutkeys = simcut = 0; if (i) { G.t[n].rank = 0; return 0; }        /* Esc ends it */
+#else
+  game_analyze(n, NBEST);
+#endif
+  b->n = ntop; for (i = 0; i < ntop; i++) b->p[i] = top[i]; best_keep(n); judge_static(n); return 1; }
+static void show_play(void) { static Play n; n = best ? best_of(at)->p[best - 1] : G.t[at].p; hl = &n; }
+/* up or down the list as it stands */
+static void listmove(s8 d) { u8 i, n = best_of(at)->n; order(); for (i = 0; best && i < n && ord[i] != best; i++) ; if (best) i++; if (d > 0 ? i < n : i > 0) { i += d; best = i ? ord[i - 1] : 0; show_play(); } }
+static void show_turn(void) { static u8 r[27]; hl = 0; game_goto(at); see(); best = 0; unpack_rack(&G.t[at], r); rack_show(r); if (G.t[at].rank && (sim.turn != at || !sim.arms || sim.plies != plies)) { judge_load(at); if (!sim.n) sim.arms = 0; } show_play(); }
+static void sim_end(void) { if (simming && whose(at) == you && G.j[at].how != J_SOLVED) hasgot(at, simgone()); simming = 0; }
+static u16 simshown; static u8 sim_piece(void) { u8 i; u16 t0 = v_ticks(); if (!simming) return 0; cutkeys = 255; simcut = 0; simdone = 0; for (i = 0; i < SIMPIECE && (!i || (u16)(v_ticks() - t0) < 2); i++) if (sim.n >= SIMMAX || !sim_step()) { if (!simcut) { simdone = 1; sim_end(); say(sim.n ? "" : "NOTHING TO SIMULATE", 3); } break; } cutkeys = 0; simcut = 0; judge_save(); judge_other(); simnew = 1; simat = simgone(); if (simming && (simroom() ? simgone() >= simroom() : simto && sim.n >= simto)) { sim_end(); say("", 3); } if (!simming) sims_keep(); return 1; }        /* judge_save: the grade goes along with the figures */
+static void sim_stop(void) { if (simming || sim.n) { judge_save(); judge_other(); } if (simming) { simdone = 0; sim_end(); sims_keep(); } say("", 3); }
+static void sim_go(void) { if (!G.t[at].rank) return; if (!sim.arms || sim.turn != at || sim.plies != plies) judge_load(at); simming = 1; simto = simnext(sim.n, sim.arms); simfrom = simshown = v_ticks(); simat = 0; say("SIMMING.", 1); }
+static void review(u8 from) { Event e; at = from; side = P_MOVES;
+#ifdef HEATMAP
+  heat_look = 1;
+#endif
+  show_turn(); say("", 3); idle = sim_piece;
+  for (;;) { u8 k, c, to = at; wait_event(&e); if (leave) break; if (e.type == IN_ITEM) { if (e.key <= best_of(at)->n) { best = e.key; show_play(); } continue; } if (e.type != IN_KEY) continue; k = e.key; c = (e.mods & MOD_CTRL) != 0; if (k == KEY_ESC) break;
+#ifdef PSPUI
+    if (k == KEY_PREV) k = KEY_LEFT; else if (k == KEY_NEXT) k = KEY_RIGHT;
+#endif
+    if (k == KEY_LEFT || k == KEY_PGUP || (c && k == 'b')) to = c && (e.mods & MOD_SHIFT) ? 0 : at ? at - 1 : 0; else if (k == KEY_RIGHT || k == KEY_PGDN || (c && k == 'f')) to = c && (e.mods & MOD_SHIFT) ? G.n - 1 : at + 1 < G.n ? at + 1 : at; else if (k == KEY_HOME) to = 0; else if (k == KEY_END) to = G.n - 1;
+    if (to != at) { sim_stop(); at = to; show_turn(); } else if (k == KEY_DOWN && G.t[at].rank) listmove(1); else if (k == KEY_UP && best) listmove(-1); else if ((k == KEY_ENTER || (c && k == 'm')) && !G.t[at].rank) { say("ANALYZING", 3); show(); analyze(at, ENDREVIEW); show_turn(); say("", 3); } else if (c && k == 'm') { if (simming) { sim_stop(); show_play(); } else sim_go(); }
+    else if (c && k == 'e') { if (G.t[at].bag) say("ONLY WITH AN EMPTY BAG", 3); else { sim_stop(); say("SOLVING THE ENDGAME", 3); show(); analyze(at, ENDDEEP); show_turn(); s_start(); if (sizeof(COUNT) > 1 && endused > 9999) { s_num(endused / 10, 0); s_ch('0' + endused % 10); } else s_num(endused, 0); s_str(" SEARCHES"); say(line, 1); } } else if (k == KEY_F10 || (c && k == ',')) options();
+#ifdef HEATMAP
+    else if (c && k == 'h') { heatmenu(); }
+#endif
+  }
+#ifdef HEATMAP
+  heat_look = 0;
+#endif
+  sim_stop(); idle = 0; hl = 0; game_goto(G.n); side = P_SUM; see(); }
+/* the summary: after a second of quiet the person's turns are simulated, five seconds at a go (or so many samples), the one that has had the least first. When all have had it, CTRL+M gives them as much again */
+#ifdef LAZY
+#define KEEP_SIMS
+#else
+#define KEEP_SIMS sims_keep();
+#endif
+u8 summing = 255;       /* the turn at work */
+static u8 least_had(void) { u8 i, b; u16 r = simroom(); if (simeach[opt.simtime]) { for (b = 255, i = 0; i < G.n; i++) if (whose(i) == you && G.t[i].rank && G.j[i].how != J_SOLVED && had[i >> 1] != 0xFFFF && G.j[i].n < simwant(i) && (b == 255 || G.j[i].n < G.j[b].n)) b = i; return b; } if (hadplies != plies) { memset(had, 0, sizeof had); hadplies = plies; passed = 0; } for (;;) { b = 255; for (i = 0; i < G.n; i++) if (whose(i) == you && G.t[i].rank && G.j[i].how != J_SOLVED && had[i >> 1] != 0xFFFF && (!r || had[i >> 1] < r) && (b == 255 || had[i >> 1] < had[b >> 1])) b = i; if (r || b == 255 || had[b >> 1] < 0xF000) return b; for (i = 0; i < (MAXTURNS + 1) / 2; i++) if (had[i] != 0xFFFF) had[i] = 0; } }
+/* once more as long for every turn */
+static void sims_more(void) { u8 i; if (!passed) return; if (simrounds < 200) simrounds++; for (i = 0; i < (MAXTURNS + 1) / 2; i++) if (had[i] != 0xFFFF) had[i] = 0; passed = 0; }
+static u16 quiet; static u8 judge_piece(void) { u8 i; if ((u16)(v_ticks() - quiet) < 60) return 0; if (passed && hadplies == plies) { if (!msg || !msg[0]) return 0; say("", 3); return 1; } i = least_had(); if (i == 255) { passed = 1; sims_keep(); say("", 3); return 1; } s_start(); s_str("SIMMING. TURN "); s_num(i + 1, 0); say(line, 3); goal = SIMMAX; simticks = 300; if (simeach[opt.simtime]) { goal = simwant(i); simticks = 0; }
+#ifdef ROBOT                    /* tests: shorter goes, the same rules */
+  if (simticks) simticks = simticks > 30 ? 30 : simticks; else if (goal > G.j[i].n + 10) goal = G.j[i].n + 10;
+#endif
+  simfrom = v_ticks(); summing = i; simat = 0; show(); simfrom = v_ticks(); judge_run(i); hasgot(i, simgone()); summing = 255; simnew = 1; tally(); KEEP_SIMS return 1; }
+static void after(void) { u8 i; Event e; hl = G.n ? &last : 0; tarrow = 0; done = todo = 0; for (i = 0; i < G.n; i++) if (whose(i) == you) todo++; msel = 0; side = P_SUM; phase = 0; tally(); say(G.score[you] > G.score[1 - you] ? "YOU WIN!" : G.score[you] < G.score[1 - you] ? "MAGPIE WINS" : "A TIE", G.score[you] >= G.score[1 - you] ? 1 : 0);
+  for (;;) { wait_event(&e); if (leave) return; if ((e.type == IN_KEY && (e.key == KEY_ENTER || e.key == ' ')) || e.type == IN_DOWN || e.type == IN_ITEM) break; }
+#ifdef LAZY
+  if (!slow_disk) save_now();
+#endif
+  phase = 1; say("ANALYZING", 3); for (i = 0; i < G.n; i++) if (whose(i) == you) { show(); if (in_get(&e) && e.type == IN_KEY && e.key == KEY_ESC) break; if (!analyze(i, ENDREVIEW)) { while (in_get(&e)) ; break; } done++; tally(); } game_goto(G.n); see(); phase = 2; passed = 0; simrounds = 1; msel = 0; say("", 3); hl = 0; quiet = v_ticks(); idle = judge_piece;
+  for (;;) { u8 go = 0; wait_event(&e); quiet = v_ticks(); if (leave) break; if (e.type == IN_ITEM) { msel = e.key; go = 1; } else if (e.type == IN_KEY) { if (e.key == KEY_UP && msel) msel--; else if (e.key == KEY_DOWN && msel < sum.nworst) msel++; else if (e.key == KEY_ENTER) go = 1; else if (e.key == 'm' && (e.mods & MOD_CTRL)) { sims_more(); quiet = v_ticks() - 61; } else if (e.key == KEY_F10) { idle = 0; { static const char *const it[] = {"OPTIONS", "KEYS", "NEW GAME", "LEAVE MAGPIE"}; u8 s = msel; for (i = 0; i < 4; i++) mitem[i] = it[i]; i = menu("MENU", 4, 0); msel = s; if (i == 0) options(); else if (i == 1) keylist(); else if (i == 2) leave = 1; else if (i == 3 && sure("LEAVE MAGPIE?")) leave = 2; msel = s; } idle = judge_piece; quiet = v_ticks(); } else if (e.key == ',' && (e.mods & MOD_CTRL)) options(); }
+    if (go) { u8 s = msel; review(s ? sum.worst[s - 1] : 0); passed = 0; tally(); msel = s > sum.nworst ? 0 : s; idle = judge_piece; quiet = v_ticks(); } }
+  idle = 0; if (simnew) { sims_save(); simnew = 0; } }
+
+/* ---- */
+#ifndef ONELEVEL
+static const char *const levels[5] = {"FULL POWER", "RATED 2200", "RATED 1800", "RATED 1400", "RATED 1000"};
+#endif
+static const char *const firsts[3] = {"DRAW FOR FIRST", "YOU START", "MAGPIE STARTS"}, *const cnames[4] = {"UNTIMED", "5 MINUTES EACH", "10 MINUTES EACH", "25 MINUTES EACH"};
+static u8 saved, needwords = 1;
+/* 1 to go on with the saved game, 0 for a new one; leave is set to end the program */
+static u8 words(void) { if (!needwords) return 1; say("READING THE WORDS", 3); show(); { u8 ok = load_words(opt.lex); read_of = 0; if (!ok) { say("THE WORDS ARE NOT THERE", 2); return 0; } } needwords = 0; say("", 3); return 1; }
+static u8 title(void) { static const u8 name[6] = {13, 1, 7, 16, 9, 5}; u8 i, k, o, n, id[9]; static Play p; board_clear(); np = 0; myturn = 0; viewn = 255; for (i = 0; i < 16; i++) p.t[i] = 0; p.dir = ACROSS; p.sq = 0x73; p.len = p.n = 6; for (i = 0; i < 6; i++) p.t[i] = name[i]; see(); hl = &p; for (i = 0; i < 7; i++) { slot[i] = 255; used[i] = 0; } rmark = 0; held = 255; side = P_TITLE; msel = 0; say("", 3); o = saved;
+  for (;;) { n = 0;
+#define ITEM(i, s) { id[n] = i; mitem[n++] = s; }
+    if (o) ITEM(8, "GO ON WITH THE LAST GAME") ITEM(0, "NEW GAME")
+#ifndef ONELEVEL
+    ITEM(1, levels[opt.level])
+#endif
+    ITEM(2, firsts[opt.first]) ITEM(3, cnames[opt.clk]) ITEM(4, lexlist[opt.lex]) ITEM(5, "OPTIONS") ITEM(6, "KEYS") ITEM(7, "LEAVE") mtitle = "MAGPIE"; mn = n; if (needwords) words(); k = menu("MAGPIE", n, msel); if (leave) return 0; if (k >= 254) continue; n = k; k = id[k]; if (k == 8) { hl = 0; return 1; }
+    if (k == 0) break; if (k == 1) opt.level = opt.level == 4 ? 0 : opt.level + 1; if (k == 2) opt.first = opt.first == 2 ? 0 : opt.first + 1; if (k == 3) opt.clk = (opt.clk + 1) & 3; if (k == 4) { i = opt.lex; do i = (u8)((i + 1) % nlex); while (i != opt.lex && !lex_there(i)); if (i != opt.lex) { opt.lex = i; needwords = 1; say("", 3); } } if (k == 5) options(); if (k == 6) keylist(); msel = n; if (k == 7) { leave = 2; return 0; } opt_save(); } hl = 0; return 0; }
+/* the program is to be left: is the game on the disk, or does the person know that it is not? 0: back to the title */
+static u8 kept(void) { u8 k;
+#ifdef ROBOT
+  { extern u8 robot_stays(void); if (robot_stays()) return 0; }
+#endif
+  for (;;) { side = P_TITLE; if (tosave) { say("SAVING", 3); show(); } if (save_now()) return 1; leave = 0; mitem[0] = "TRY AGAIN"; mitem[1] = "LEAVE ANYWAY"; say("CANNOT WRITE THE FILE", 2); k = menu("GAME NOT SAVED", 2, 0); say("", 3); if (leave || k == 1) return 1; if (k) return 0; } }
+void app(void) { u8 r, i; extern u16 newseed(void); show_all(); plies = opt.plies; i = opt.lex; saved = game_load(); opt.lex = i;        /* only looking: the words stay those that were asked for */
+  while (leave != 2 || !kept()) { leave = 0; if (title()) { if (!words()) continue; i = opt.lex;
+      if (inmem) { if (glex != i) { opt.lex = glex; needwords = 1; } } else
+      if (game_load() && opt.lex != i) needwords = 1; if (!words()) { opt.lex = i; continue; } game_goto(G.n); } else { if (leave) continue; if (!words()) continue; i = opt.first; you = 0; game_new(newseed(), i == 0 ? (u8)(v_ticks() & 1) : i - 1); G.timed = minutes[opt.clk]; G.left[0] = G.left[1] = (s16)G.timed * 60; G.frac[0] = G.frac[1] = 0; for (i = 0; i < MAXTURNS; i++) G.t[i].rank = 0; }
+    judge_clear(); memset(had, 0, sizeof had); passed = 0; if (G.n) sims_load(); for (i = 0; i < G.n; i++) G.t[i].rank = 0; phase = 0; sim.arms = 0; sim.n = 0; before = v_ticks(); cur = 0x77; side = P_HIST; see(); rack_show(G.rack[you]); if (G.n) { last = G.t[G.n - 1].p; hl = &last; }
+    while (!G.over && !leave) { KEEP_GAME saved = 1; game_ready(); running = G.timed != 0; before = v_ticks(); if (G.turn == you) { r = person(); clock_run(); running = 0; if (!r) break; { Play p; p = pv; np = 0; game_commit(&p); } } else magpie(); last = G.t[G.n - 1].p; if (G.over && G.timed) overtime(); hl = &last; see(); rack_refill(G.rack[you]); say("", 3); }
+    running = 0; if (leave && !G.over && G.timed) KEEP_GAME        /* with what the clock says now */ if (G.over) { KEEP_GAME saved = 1; after(); } hl = 0; idle = 0; simming = 0; limit = 0;
+#ifdef LAZY
+    if (!slow_disk) save_now();
+#endif
+  }
+  slow_disk = 0; opt_save(); }

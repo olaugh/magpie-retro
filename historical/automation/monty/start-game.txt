@@ -1,0 +1,9 @@
+# Opening dialogue, as seen on both machines. The font files must exist
+# (rom_font.py); game.py plays whole games.
+RUN 300
+= REF
+ENTER
+ENTER
+OPTION
+= Y
+SHOW

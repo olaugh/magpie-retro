@@ -1,0 +1,5 @@
+Copied into magpie-psx on Fri Dec 25 2026 from ../magpie-n64 (engine, shared, screen, common, host, dxtiles, samplepos). Nothing here is shared: the originals go on without this directory, and none of them was changed.
+
+Changes for this console are under #ifdef PSX, or in files of its own: psx, tools, engine/search.h, engine/words.h, engine/wk.h, engine/nerfc_p.c, host/mkgraph.cpp, host/mkwk.c, host/mkshades.c, host/mksav.c, host/pos.c.
+shared/show.c (squares go through small windows, there is no whole picture in the main memory), shared/panel.c (button signs) and shared/files.c (memory card) are changed for this console alone: they are not for merging as they are.
+samplepos/*.mcr are memory cards of the PlayStation, not the N64's saves.

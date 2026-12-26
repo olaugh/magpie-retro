@@ -1,0 +1,3 @@
+#!/bin/bash
+# dosbox5150.sh SECONDS DIR PROGRAM: runs a program of bench.c's kind in DOSBox-X without a window, A: and B: both DIR. Says whether it is right, nothing about speed
+d=$2; rm -f $d/OUT.TXT; cp $3 $d/P.EXE; cd "$d" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy dosbox-x -defaultconf -nopromptfolder -nogui -nomenu -fastlaunch -exit -time-limit $1 -machine cga -set "sdl output=surface" -set "dosbox quit warning=false" -set "cpu cycles=max" -set "cpu cputype=8086" -set "cpu core=normal" -set "dos floppy drive data rate limit=0" -set "dos hard drive data rate limit=0" -c "mount a \"$d\"" -c "mount b \"$d\"" -c "a:" -c "P.EXE" >"$d/dosbox.log" 2>&1; cat $d/OUT.TXT

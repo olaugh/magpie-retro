@@ -1,0 +1,7 @@
+#!/bin/bash
+# The DOS test build (ROBOT.EXE) in DOSBox-X without a window, then its record checked on the Mac: host/dosgame.sh NAME MACHINE MODE STYLE SEED MEGABYTES SECONDS [VAR=VALUE...] ; more switches in ARGS
+cd "$(dirname "$0")/.."; . ./env.sh; n=$1; mach=$2; mode=$3; st=$4; seed=$5; mb=$6; t=$7; shift 7; D=$P5W/dos/$n; mkdir -p $D; cd $D; for f in *; do case $KEEP$f in *.LOG|*.OUT|[A-Z]*.CFG|[A-Z]*.SAV|*.RAW|*.png|*.BAT) rm -f "$f";; esac; done
+cp $P5W/c/ROBOT.EXE $CWSDPMI .; for f in $P5W/data/*.LEX $P5W/data/*.LVS $P5W/data/*.WK $P5W/data/*.WMP; do [ -f $(basename $f) ] || cp -c "$(realpath $f)" $(basename $f); done
+{ echo "set STYLE=$st"; echo "set SEED=$seed"; for v in "$@"; do echo "set $v"; done; echo "ROBOT.EXE /MODE:$mode $ARGS > SAID.OUT"; } | sed 's/$/\r/' > GO.BAT
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy perl -e 'alarm shift; exec @ARGV' $((t+30)) dosbox-x -defaultconf -nopromptfolder -nogui -nomenu -fastlaunch -exit -time-limit $t -machine $mach -set "sdl output=surface" -set "dosbox quit warning=false" -set "cpu cycles=max" -set "cpu core=${CORE:-dynamic}" -set "cpu cputype=pentium_mmx" -set "dosbox memsize=$mb" -c "mount c \"$D\"" -c "c:" -c "GO.BAT" -c "exit" > dosbox.log 2>&1
+{ [ -f SAID.OUT ] && head -c 600 SAID.OUT | tr -d '\r'; grep -E "WRONG|games,|word map|heat map" ROBOT.OUT | tr -d '\r' | head -6; [ $st -lt 4 ] && $P5W/host/check $P5W/data/ ROBOT.LOG | tail -5; [ -f HEAT.LOG ] && $P5W/host/heatcheck $P5W/data/ HEAT.LOG cut | tail -5; } | sed "s/^/$n: /"

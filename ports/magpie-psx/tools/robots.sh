@@ -1,0 +1,4 @@
+#!/bin/bash
+# robots.sh FIRST LAST GAMES: a robot (tools/robot.sh) for each number, four at a time; odd ones NWL23, even ones CSW24; every sixth watches MAGPIE play itself. The seed's bits also choose the colors, 3D or flat, and styled plays
+cd "$(dirname "$0")/.."; n=0; for s in $(seq $1 $2); do w=0; [ $((s % 6)) = 0 ] && w=1; [ $((s % 6)) = 3 ] && [ $((s % 4)) = 3 ] && w=1; LIMIT=${LIMIT:-290} tools/robot.sh s$s $s $([ $w = 1 ] && echo 1 || echo $3) $(((s + 1) % 2)) $w u END 60000 > /dev/null 2>&1 & n=$((n + 1)); [ $((n % 4)) = 0 ] && wait; done; wait
+for s in $(seq $1 $2); do l=work/robot/s$s/log.txt; r=$(grep '^robot:' $l | cut -c8-); echo "$s: ${r:-DID NOT END: $(tail -1 $l)}"; done; cat $(for s in $(seq $1 $2); do echo work/robot/s$s/log.txt; done) | grep "^BAD\|^CUT\|EXCEP\|CRASH"; true

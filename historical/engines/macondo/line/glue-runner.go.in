@@ -1,0 +1,87 @@
+// 0.4.8, 0.4.13: static play as the bot (ai/runner); endgame and simulation as the shell's commands do them, for there was no bot that did.
+// endgame: "endgame" with its 4 plies.  sim: "gen 15", "sim 2", stopped after SECONDS; the first of its own order.
+package main
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/domino14/macondo/ai/runner"
+	"github.com/domino14/macondo/cgp"
+	"github.com/domino14/macondo/config"
+	"github.com/domino14/macondo/endgame/alphabeta"
+	"github.com/domino14/macondo/game"
+	pb "github.com/domino14/macondo/gen/api/proto/macondo"
+	"github.com/domino14/macondo/montecarlo"
+	"github.com/domino14/macondo/move"
+)
+
+var (
+	conf                   config.Config
+	who, lexicon           string
+	threads, seconds, left int
+	p                      *runner.AIGameRunner
+	g                      *game.Game
+)
+
+func setup(data, lex, w string, t, s int) {
+	conf = config.DefaultConfig()
+	conf.LexiconPath, conf.StrategyParamsPath, conf.LetterDistributionPath = data+"/lexica", data+"/strategy", data+"/letterdistributions"
+	who, lexicon, threads, seconds = w, lex, t, s
+}
+
+func load(q position) {
+	var err error
+	if g, err = cgp.ParseCGP(&conf, q.cgp); err != nil {
+		panic(err)
+	}
+	g.RecalculateBoard()
+	if p, err = runner.NewAIGameRunnerFromGame(g, &conf, pb.BotRequest_HASTY_BOT); err != nil {
+		panic(err)
+	}
+	left = q.bag
+}
+
+func all() []*move.Move { return p.GenerateMoves(1000000) }
+
+func best() (*move.Move, float64, error) {
+	if who == "endgame" && left == 0 {
+		p.SetStateStackLength(4)
+		p.SetBackupMode(game.SimulationMode)
+		s := new(alphabeta.Solver)
+		if err := s.Init(@INIT@); err != nil {
+			return nil, 0, err
+		}
+		v, seq, err := s.Solve(4)
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(seq) == 0 {
+			return nil, 0, errors.New("the solver gives no play")
+		}
+		return seq[0], float64(v), nil
+	}
+	if who == "sim" {
+		s := &montecarlo.Simmer{}
+		s.Init(&p.Game, p.AIPlayer()@SIMINIT@)
+		s.SetThreads(threads)
+		plays := p.GenerateMoves(15)
+		if err := s.PrepareSim(2, plays); err != nil {
+			return nil, 0, err
+		}
+		c, stop := context.WithTimeout(context.Background(), time.Duration(seconds)*time.Second)
+		defer stop()
+		s.Simulate(c)
+		return first(s.EquityStats(), plays)
+	}
+	m := p.GenerateMoves(1)[0]
+	return m, m.Equity(), nil
+}
+
+func state() (string, int, int, bool) {
+	k := p.PlayerOnTurn()
+	return p.RackLettersFor(k), p.PointsFor(k), p.PointsFor(1 - k), p.Playing() != pb.PlayState_PLAYING
+}
+
+func lay(m *move.Move) error { return p.PlayMove(m, true, 0) }

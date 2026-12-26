@@ -1,0 +1,4 @@
+// ttrace NAME CMD: which functions follow each other in a job, for finding faults
+#include "rig.h"
+int main(int c, char **v) { rig_open(v[1]); int mb = at("ui_mb"); while (ram[mb + 4] != 0x5A) emu_step(1000); Prof P; P.init(); ram[at("rk") + 1] = 3; ram[at("rk") + 5] = 2; ram[at("rk") + 20] = 2; ram[at("inbag")] = 80; ram[at("want")] = 1; ram[mb] = atoi(v[2]); std::string last; long n = 0, cnt = 0; long max = c > 3 ? atol(v[3]) : 60;
+  while (ram[mb] && n < max) { emu_step(1); cnt++; int pc = emu_pc(); bool sw = pc >= 0x3400 && ram[0x3400] == 0x4C; auto &w = sw && pc < 0x4000 ? P.sw : P.lo; auto i = std::upper_bound(w.begin(), w.end(), std::make_pair(pc, std::string("\x7f"))); if (i == w.begin()) continue; --i; if (i->second != last) { last = i->second; printf("%ld:%04X %s\n", cnt, pc, last.c_str()); n++; } if (cnt > 30000000) break; } printf("pc %04X\n", emu_pc()); }

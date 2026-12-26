@@ -1,0 +1,14 @@
+[package]
+name = "oracle"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+magpie-client = { path = "../../../../../dec17-mdx/MAGPIE-points/api/magpie-client", default-features = false, features = ["mock"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+woff2-patched = "0.4"
+[profile.release]
+opt-level = 2
+[workspace]

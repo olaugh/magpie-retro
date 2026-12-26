@@ -1,0 +1,1511 @@
+; The search on the graphics processor: what engine/search68.h's start_c, level_c, from_c and on do, in the same order, on the same lists. Everything it reads at each step is in its own 4 KB; from the DRAM it takes the word graph,
+; the sets and entries of the levels, and the board's lines. A play that is enough goes to the 68000 (jag/gpu.c), which knows what to do with it, and which answers with the new equity to beat and the last square worth reaching.
+; A set of letters has bit l - 1 for letter l here (the 68000's has bit l): a rotation by the arc's letter then puts the letter's bit into the sign. States of the rack are found by the tiles LEFT (the 68000: by those used).
+; It is made twice: for the graphics processor, and for the signal processor, which has more room of its own but no loads of 64 bits (tools/jasm.py puts two of 32 in their place)
+    .if DSP
+CODE = $F1B000
+BASE = $F1B800          ; its data as far from here as the other's from the start of its 4 KB
+CTRL = $F1A114
+    .else
+CODE = $F03000
+BASE = CODE
+CTRL = $F02114
+    .endif
+MAXSTART = 250
+VARS = BASE+$8E0
+STK = BASE+$9A0           ; frames of 32 bytes, one for every tile laid but the last: arc (+ 1: laid as a blank), letters, main, across, multiplier, left, square, the arc itself
+SQ = BASE+$A80            ; the line: 16 squares of 16 bytes: letters that fit; letter multiplier, or a tile's points; word multiplier, or -1: a tile; points of the word across, eighths, or -1
+LT = BASE+$B80            ; by letter: points << 27 | eighths << 16 | places among the rack's tiles
+ST = BASE+$C00            ; by tiles left: equity that the state adds << 16, the letters left
+; parameters, which the 68000 writes (VARS +)
+CMD = 104                ; 1 a board with tiles: all starts of the queue. 2 the first play. 3 the 68000 wants it to stop
+THR = 4                 ; the equity to beat
+P_MASK = 8              ; the rack's letters
+P_FULL = 12             ; its tiles
+P_SETS = 16
+P_REST = 20
+P_LAST = 24             ; the last place for a set after which two more and the end fit
+P_ST = 28               ; the states, by tiles used
+P_BKT = 32              ; the buckets, their last long
+P_START = 36
+P_LET = 40
+P_CSC = 44
+P_CRS = 48
+P_BON = 52
+P_NR = 60               ; how many tiles the rack has
+P_OVL = 0
+P_LIM = 56              ; first play: the last square
+; and what goes to the 68000
+MAIL = 64               ; 1 a play, 2 done; the 68000 clears it
+M_EQ = 68
+M_Q = 72                ; its last square, as an address here
+M_LEFT = 76
+M_SP = 80               ; the end of the frames
+M_ARC = 84              ; the last tile's arc
+M_BL = 88               ; 1: a blank, 2: it is on the board
+M_CUR = 92              ; the entry the word goes on from
+M_Z = 96                ; the Start
+M_J = 100               ; tiles of the entry
+M_LIM = 108             ; the answer: the last square worth reaching, as an address here; before the first: none
+LEV = 112               ; where the levels begin, 10 longs
+FIX = 156               ; 7 longs: place of the tile | 256 x gain
+    .org CODE
+W = r2
+A = r3
+O = r4
+O2 = r5
+X = r6
+T = r7
+M = r8
+C = r9
+WM = r10
+LEFT = r11
+THRESH = r12
+LIMQ = r13
+Q = r14
+FP = r15
+LOOPA = r16            ; list2
+RLT = r17
+RST = r18
+R127 = r19
+BL = r20
+M2 = r21
+C2 = r22
+W2 = r23
+NL = r24
+NK = r25
+F = r26
+S = r27
+E = r28
+MU = r29
+STK0 = r30
+WRET = r31
+HID = r1
+; the other bank
+aSETS = r1
+aREST = r2
+aWANT = r3
+aQ0 = r4
+aSETSP = r5
+aFULL = r6
+aBKT = r7
+aSTART = r8
+aI = r9
+aZ = r10
+aCUR = r11
+aWM0 = r12
+aNFIX = r13
+aLINE = r14
+aJ = r15
+aLAST = r16
+aLEVELS = r17
+aFULLUP = r18
+aSTOP = r19
+aFIRSTQ = r20
+aMASK = r21
+aK = r22
+aBW = r23
+aBKT0 = r24
+aCONNQ = r25
+
+Begin:
+    movei #VARS,Q
+    movei #$F02118,HID
+    load (Q),A                  ; the starts are to be found first, by the other part, which lies where the states will be
+    movei #ST,T
+    or A,A
+    move T,W
+    jr eq,Begin2
+    nop
+load1:
+    load (A),O
+    addq #4,A
+    store O,(W)
+    addq #4,W
+    btst #10,W
+    jr ne,load1
+    nop
+    jump (T)
+    nop
+Begin2:
+    movei #VARS,Q
+    movei #LT,RLT
+    movei #ST,RST
+    movei #STK,STK0
+    movei #127,R127
+    load (Q+P_SETS),X
+    load (Q+P_REST),T
+    moveta X,aSETS
+    moveta T,aREST
+    load (Q+P_LAST),X
+    load (Q+P_FULL),E
+    moveta X,aLAST
+    moveta E,aFULL
+    load (Q+P_BKT),X
+    load (Q+P_START),T
+    moveta X,aBKT
+    movei #252,W
+    moveta T,aSTART
+    sub W,X
+    load (Q+P_MASK),T
+    moveta X,aBKT0
+    moveta T,aMASK
+    movei #list2,LOOPA
+    load (Q+THR),THRESH
+    load (RLT),BL
+    moveq #0,X
+    and R127,BL
+    moveta X,aLEVELS
+    moveta X,aFULLUP
+    store X,(Q+LEV)
+    moveq #2,X
+    store X,(Q+LEV+4)
+    moveq #0,X
+    not X
+    moveta X,aLINE
+    moveta X,aBW
+    moveq #31,T
+    shlq #3,T
+    addq #7,T
+    moveta T,aI                 ; 255: none
+; the states, turned round
+    load (Q+P_ST),A
+    move E,W
+    addq #1,W
+    move E,T
+    shlq #3,T
+    add RST,T                   ; the first goes to the last place
+l_1:
+    loadp (A),O2
+    addq #8,A
+    or O2,O2
+    load (HID),O
+    rorq #1,O2
+    store O,(T)
+    addq #4,T
+    subq #1,W
+    store O2,(T)
+    jr ne,l_1
+    subq #12,T
+    load (Q+CMD),X
+    cmpq #2,X
+    jp eq,first
+    nop
+
+; ---- the starts, the best bounds first
+nextstart:
+    movei #VARS+CMD,Q
+    load (Q),X
+    movefa aI,T
+    cmpq #1,X
+    jp ne,done
+    moveq #31,X
+    shlq #3,X
+    addq #7,X
+    cmp X,T
+    jp ne,havei
+    movefa aBW,W
+l_2:
+    moveq #0,A
+    not A
+    cmp A,W
+    jr ne,l_3
+    movefa aBKT,A
+    movefa aBKT0,S
+    cmp S,A
+    jp cs,done
+    nop
+    load (A),W
+    subq #4,A
+    or W,W
+    jr t,l_2
+    moveta A,aBKT
+l_3:
+    move W,T
+    and X,T
+    shrq #8,W
+    move X,S
+    shlq #24,S
+    or S,W
+    cmp X,T
+    jp eq,l_2
+    nop
+    moveta W,aBW
+havei:                          ; T: the start's number, of 34 bytes
+    movefa aSTART,A
+    move T,X
+    shlq #5,T
+    add X,X
+    add T,X
+    add X,A
+    moveta A,aZ
+    movei #30,X
+    add A,X
+    loadb (X),C                 ; line and place
+    addq #1,X
+    loadb (X),T                 ; the next of the bucket
+    addq #1,X
+    loadb (X),W                 ; the last square
+    addq #1,X
+    loadb (X),M                 ; the direction
+    moveta T,aI
+    moveq #15,S
+    move C,E
+    and S,E                     ; first
+    move W,X
+    add X,X
+    add A,X
+l_4:
+    loadw (X),T
+    shlq #16,T
+    sharq #16,T
+    cmp T,THRESH
+    jr mi,l_5
+    cmp W,E
+    jr eq,nextstart_
+    subq #2,X
+    jr t,l_4
+    subq #1,W
+nextstart_:
+    jp t,nextstart
+    nop
+l_5:
+    shrq #4,C
+    shlq #4,M
+    add M,C                     ; the line's number: direction x 16 + line
+    movei #SQ,Q
+    shlq #4,W
+    move Q,LIMQ
+    shlq #4,E
+    add W,LIMQ
+    add E,Q
+    movefa aLINE,X
+    moveta Q,aFIRSTQ
+    cmp X,C
+    jp eq,haveline
+    nop
+
+; ---- the squares of line C
+Line:
+    moveta C,aLINE
+    movei #VARS,Q
+    moveq #15,E
+    and C,E
+    shlq #4,C                   ; 256 x direction + 16 x line
+    shlq #4,E
+    load (Q+P_LET),A
+    load (Q+P_CSC),X
+    add C,A
+    add C,X
+    load (Q+P_BON),T
+    shlq #2,C
+    add E,T
+    load (Q+P_CRS),S
+    movei #SQ,FP
+    add C,S
+    moveq #4,WM
+l_6:
+    load (A),M
+    addq #4,A
+    load (X),C
+    addq #4,X
+    load (T),E
+    addq #4,T
+    moveq #4,LEFT
+l_7:
+    move M,NL
+    shlq #8,M
+    shrq #24,NL
+    move C,NK
+    jp ne,ontile
+    shlq #8,C
+    load (S),O
+    movefa aMASK,O2
+    moveq #1,MU
+    and O2,O
+    moveq #1,F
+    rorq #1,O
+    store O,(FP)
+    move E,W2
+    shrq #24,NK
+    shrq #24,W2
+    jr eq,l_8
+    cmpq #2,W2
+    jr hi,l_9
+    subq #1,W2
+    addq #2,W2
+    jr t,l_8
+    move W2,MU
+l_9:
+    move W2,F
+l_8:
+    move R127,W2
+    add W2,W2
+    addq #1,W2
+    cmp W2,NK
+    jr ne,l_10
+    shlq #3,NK
+    moveq #0,NK
+    not NK
+l_10:
+    store MU,(FP+4)
+    store F,(FP+8)
+    store NK,(FP+12)
+nextsq:
+    shlq #8,E
+    addq #4,S
+    subq #1,LEFT
+    jp ne,l_7
+    addq #16,FP
+    subq #1,WM
+    jp ne,l_6
+    nop
+    subq #16,FP
+    moveq #0,X                  ; the wall
+    store X,(FP)
+    jp t,haveline
+    nop
+ontile:                         ; NL its letter, bit 7: a blank
+    moveq #31,O
+    and NL,O
+    moveq #1,F
+    move F,W2
+    sub O,F
+    ror F,W2                    ; the letter's bit
+    store W2,(FP)
+    moveq #0,W2
+    btst #7,NL
+    jr ne,l_11
+    shlq #2,O
+    add RLT,O
+    load (O),W2
+    shrq #27,W2
+    shlq #3,W2
+l_11:
+    store W2,(FP+4)
+    moveq #0,F
+    not F
+    store F,(FP+8)
+    store F,(FP+12)
+    jp t,nextsq
+    nop
+
+; ---- a start: how many open squares before the first that holds a tile or is crossed
+haveline:
+    movefa aFIRSTQ,Q
+    moveq #0,NK
+cnt:
+    load (Q+8),X
+    load (Q+12),T
+    or X,X
+    jr mi,cntend
+    cmp Q,LIMQ
+    jr eq,cntend
+    or T,T
+    jr pl,cntend
+    nop
+    addq #16,Q
+    jr t,cnt
+    addq #1,NK
+cntend:
+    moveta Q,aCONNQ
+    load (Q),X
+    bset #31,X
+    moveta NK,aK
+    moveta X,aWANT
+levels:
+    movefa aK,NK
+    movefa aLEVELS,X
+    cmp NK,X
+    jp cc,enough
+    cmpq #7,X
+    jr eq,fewer
+    movefa aFULLUP,T
+    or T,T
+    jp eq,level
+    nop
+fewer:
+    move X,NK
+    movefa aMASK,T
+    rorq #1,T
+    bset #31,T
+    moveta T,aWANT
+enough:
+    movei #VARS+LEV,T
+    move NK,X
+    shlq #2,X
+    add X,T
+    load (T),E
+; walks from the entries of level NK from number E on. What the board does to the tiles already laid: the word multiplier, and which letters gain
+walkfrom:
+    moveta NK,aJ
+    movefa aFIRSTQ,Q
+    moveq #1,WM
+    moveq #0,X
+    movei #VARS+FIX,T
+fixl:
+    cmp NK,X
+    jr eq,fixend
+    nop
+    load (Q+8),W
+    load (Q+4),F
+    mult W,WM
+    subq #1,F
+    jr eq,fixn
+    move X,W
+    shlq #8,W
+    or W,F
+    store F,(T)
+    addq #4,T
+fixn:
+    addq #1,X
+    jr t,fixl
+    addq #16,Q
+fixend:
+    moveq #0,X
+    store X,(T)
+    moveta WM,aWM0
+    moveta Q,aQ0
+    movefa aSETS,A
+    shlq #2,E
+    add E,A
+    movefa aWANT,W
+scan:
+    btst #2,A
+    jr ne,scanodd
+    nop
+scan2:
+    loadp (A),O2
+    addq #8,A
+    or O2,O2
+    load (HID),O
+    and W,O
+    jr ne,scanhit1
+    and W,O2
+    jr eq,scan2
+    nop
+scanhit2:
+    jr t,scanhit
+    move O2,S
+scanodd:
+    load (A),O2
+    addq #4,A
+    and W,O2
+    jr ne,scanhit2
+    nop
+    jp t,scan2
+    nop
+scanhit1:
+    subq #4,A
+    move O,S
+scanhit:                        ; S the letters, A past the set
+    or S,S
+    jp mi,walkend
+    moveta A,aSETSP
+    move A,X
+    movefa aSETS,T
+    subq #4,X
+    sub T,X
+    movefa aREST,T
+    shlq #2,X
+    add T,X
+    moveta X,aCUR
+    loadp (X),T                 ; its points and tiles used
+    addq #8,X
+    move T,M
+    load (HID),A                ; its node
+    shlq #16,T
+    sharq #16,M
+    shrq #19,T
+    movefa aFULL,LEFT
+    movefa aQ0,Q
+    xor T,LEFT
+    load (Q+8),F
+    move LEFT,T
+    shlq #3,T
+    addq #4,T
+    add RST,T
+    or F,F
+    jr mi,scantile
+    load (T),W
+    and W,S
+    jp eq,scannext
+    nop
+scantile:
+    movei #VARS+FIX,MU
+    load (MU),F
+    movefa aWM0,WM
+    moveq #0,C
+    move STK0,FP
+    or F,F
+    jp eq,list
+    nop
+    loadp (X),O2
+    addq #4,MU
+    or O2,O2
+    load (HID),O
+gain:                           ; a tile of the entry on a letter bonus
+    move F,X
+    shrq #8,X
+    move O,W
+    btst #2,X
+    jr eq,gain1
+    shlq #3,X
+    subq #32,X
+    move O2,W
+gain1:
+    neg X
+    sh X,W                      ; to the left
+    shlq #24,F
+    shrq #24,W
+    shrq #24,F
+    btst #7,W
+    jr ne,gain2
+    shlq #2,W
+    add RLT,W
+    load (W),E
+    shlq #9,E
+    shrq #25,E
+    mult F,E
+    add E,M
+gain2:
+    load (MU),F
+    addq #4,MU
+    or F,F
+    jp ne,gain
+    nop
+    jr t,list
+    nop
+
+; ---- the walk: the arcs from A on whose letters are in S, on square Q
+listodd:
+    load (A),O2
+    jp t,list1
+    nop
+list:
+    btst #2,A
+    jr ne,listodd
+    nop
+list2:
+    loadp (A),O2
+    addq #4,A
+    or O2,O2
+    load (HID),O
+    move S,T
+    move O,X
+    shrq #24,X
+    ror X,T
+    jr mi,hitj
+    or O,O
+    jr mi,backj
+    nop
+list1:
+    move O2,O
+    addq #4,A
+    move O2,X
+    move S,T
+    shrq #24,X
+    ror X,T
+    jr mi,hitj
+    or O,O
+    jump pl,(LOOPA)
+    nop
+backj:
+    jr t,back
+    nop
+hitj:
+    jp t,hit
+    nop
+back:                           ; the list has ended: back to the tile before
+    cmp FP,STK0
+    jp eq,scannext
+    nop
+    subq #32,FP
+    load (FP),A
+    load (FP+4),S
+    load (FP+8),M
+    load (FP+12),C
+    load (FP+16),WM
+    load (FP+20),LEFT
+    load (FP+24),Q
+    load (FP+28),O
+    cmp Q,LIMQ
+    jp mi,back
+    btst #0,A
+    jp eq,blank
+    nop
+arcdone:
+    bclr #0,A
+    or O,O
+    jp pl,list
+    nop
+    jp t,back
+    nop
+hit:                            ; arc O, X its letter; A past it
+    load (Q+8),F
+    load (Q+4),MU
+    or F,F
+    jp mi,tile
+    moveq #31,T
+    and X,T
+    shlq #2,T
+    add RLT,T
+    load (T),E
+    move R127,W
+    load (Q+12),O2
+    and E,W
+    shlq #9,E
+    move LEFT,NK
+    and W,NK
+    jr eq,blank
+    move LEFT,NL
+    sub NK,NL
+    shrq #1,NK
+    shrq #25,E
+    and W,NK                    ; the highest of its places is used
+    jp t,laid
+    add NK,NL
+blank:
+    move BL,W
+    move LEFT,NK
+    and W,NK
+    jp eq,arcdone
+    move LEFT,NL
+    sub NK,NL
+    load (Q+8),F
+    shrq #1,NK
+    load (Q+12),O2
+    and W,NK
+    bset #0,A
+    add NK,NL
+    moveq #0,E
+    moveq #1,MU
+laid:                           ; a tile worth E laid, NL left
+    mult MU,E
+    move M,M2
+    move C,C2
+    add E,M2
+    or O2,O2
+    move WM,W2
+    jr mi,laid1
+    mult F,W2
+    add E,O2
+    mult F,O2
+    add O2,C2
+laid1:
+    move NL,T
+    load (Q+24),X
+    shlq #3,T
+    add RST,T
+    btst #30,O
+    jp eq,laid2
+    or X,X
+    jp mi,laid2
+    move W2,E
+    load (T),X
+    mult M2,E
+    sharq #16,X
+    add C2,E
+    add X,E
+    cmp E,THRESH
+    jr pl,laid2
+    nop
+    movei #laid2,WRET
+    jp t,report
+    nop
+laid2:
+    btst #29,O
+    jp ne,nochild
+    cmp LIMQ,Q
+    jr pl,nochild
+    load (Q+16),X
+    load (Q+24),W
+    or W,W
+    jp mi,push
+    addq #4,T
+    load (T),W
+    and W,X
+    jp ne,push
+    nop
+nochild:
+    cmp Q,LIMQ
+    jp mi,back
+    btst #0,A
+    jp ne,arcdone
+    nop
+    jp t,blank
+    nop
+push:
+    store A,(FP)
+    store S,(FP+4)
+    store M,(FP+8)
+    store C,(FP+12)
+    store WM,(FP+16)
+    store LEFT,(FP+20)
+    store Q,(FP+24)
+    store O,(FP+28)
+    addq #32,FP
+    move X,S
+    move M2,M
+    move C2,C
+    move W2,WM
+    move NL,LEFT
+child:
+    move O,A
+    addq #16,Q
+    shlq #8,A
+    jp t,list
+    shrq #8,A
+tile:                           ; the arc of a tile on the board: MU its points
+    add MU,M
+    move LEFT,T
+    load (Q+24),X
+    shlq #3,T
+    add RST,T
+    move LEFT,NL
+    btst #30,O
+    jp eq,tile2
+    or X,X
+    jp mi,tile2
+    move WM,E
+    load (T),X
+    mult M,E
+    sharq #16,X
+    add C,E
+    add X,E
+    cmp E,THRESH
+    jr pl,tile2
+    nop
+    bset #1,A
+    movei #tile2,WRET
+    jp t,report
+    nop
+tile2:
+    btst #29,O
+    jp ne,back
+    cmp LIMQ,Q
+    jp pl,back
+    nop
+    load (Q+16),S
+    load (Q+24),W
+    or W,W
+    jp mi,child
+    addq #4,T
+    load (T),W
+    and W,S
+    jp ne,child
+    nop
+    jp t,back
+    nop
+scannext:
+    movefa aQ0,Q
+    cmp Q,LIMQ
+    jr mi,walkend
+    movefa aSETSP,A
+    jp t,scan
+    movefa aWANT,W
+walkend:                        ; the last level may not be whole: what it lacks, from the one before
+    movefa aFULLUP,X
+    or X,X
+    jp eq,nextstart
+    movefa aJ,NK
+    movefa aLEVELS,T
+    cmp NK,T
+    jp ne,nextstart
+    movefa aQ0,Q
+    cmp Q,LIMQ
+    jp mi,nextstart
+    subq #1,NK
+    movefa aMASK,T
+    rorq #1,T
+    bset #31,T
+    moveta T,aWANT
+    jp t,walkfrom
+    movefa aSTOP,E
+
+; ---- a play of equity E that is enough, if it joins the board: for the 68000
+report:
+    movefa aCONNQ,X
+    cmp X,Q
+    jr pl,report1
+    nop
+    jump (WRET)
+    nop
+report1:
+    movei #VARS+M_EQ,W
+    store E,(W)
+    addq #4,W
+    store Q,(W)
+    addq #4,W
+    store NL,(W)
+    addq #4,W
+    store FP,(W)
+    addq #4,W
+    store O,(W)
+    moveq #3,X
+    addq #4,W
+    and A,X
+    store X,(W)
+    addq #4,W
+    movefa aCUR,X
+    store X,(W)
+    addq #4,W
+    movefa aZ,X
+    store X,(W)
+    addq #4,W
+    movefa aJ,X
+    store X,(W)
+    addq #8,W
+    store LIMQ,(W)
+    moveq #1,NK
+    bclr #1,A
+call:                           ; NK: what it is about
+    movei #VARS+MAIL,W
+    store NK,(W)
+    movei #CTRL,E
+    moveq #3,X
+    store X,(E)                 ; the 68000's interrupt
+wait:
+    load (W),X
+    or X,X
+    jr ne,wait
+    nop
+    movei #VARS+THR,W
+    load (W),THRESH
+    movei #VARS+M_LIM,W
+    load (W),LIMQ
+    or LIMQ,LIMQ
+    or THRESH,THRESH
+    jump (WRET)
+    nop
+done:
+    movei #VARS+MAIL,W
+    moveq #2,X
+    store X,(W)
+    movei #CTRL,W
+    moveq #2,X
+    store X,(W)                 ; and stops
+    nop
+    nop
+halt:
+    jr t,halt
+    nop
+
+; ---- the next level. PS, QS: sets read and written; QR the entry written
+PS = r8
+QS = r9
+MSK = r10
+SGN = r21
+LV = r22
+TL = r23
+CH = r11
+QR = r15
+level:
+    movei #VARS+LEV,T
+    move X,LV
+    shlq #2,X
+    add X,T
+    load (T),PS
+    addq #4,T
+    load (T),QS
+    movefa aSETS,X
+    movefa aREST,QR
+    move QS,W
+    shlq #4,W
+    add W,QR
+    shlq #2,QS
+    shlq #2,PS
+    add X,QS
+    add X,PS
+    movefa aMASK,MSK
+    rorq #1,MSK
+    bset #31,MSK
+    moveq #1,SGN
+    rorq #1,SGN
+lev1:
+    load (PS),S
+    addq #4,PS
+    and MSK,S
+    jr eq,lev1
+    nop
+    jp mi,levend
+    move PS,X
+    movefa aSETS,W
+    subq #4,X
+    sub W,X
+    movefa aREST,W
+    shlq #2,X
+    add W,X
+    loadp (X),F                 ; its points and tiles used
+    addq #8,X
+    move F,T
+    load (HID),A
+    shlq #16,T
+    movefa aFULL,TL
+    shrq #19,T
+    xor T,TL
+    move TL,T
+    shlq #3,T
+    addq #4,T
+    add RST,T
+    load (T),W
+    and W,S
+    jp eq,lev1
+    nop
+    loadp (X),MU                ; its tiles
+    move QS,WRET
+    or MU,MU
+    load (HID),E
+lev3:
+    load (A),O
+    addq #4,A
+    move S,T
+    move O,X
+    shrq #24,X
+    ror X,T
+    jr mi,levhit
+    or O,O
+lev4:
+    jr pl,lev3
+    nop
+    jp t,lev1
+    nop
+levhit:
+    btst #29,O
+    jp ne,lev4_
+    move O,CH
+    shlq #8,CH
+    moveq #0,NL
+    shrq #8,CH
+    move CH,T
+lev5:                           ; the letters that may follow
+    load (T),W
+    addq #4,T
+    move W,O2
+    move SGN,NK
+    shrq #24,O2
+    neg O2
+    ror O2,NK
+    or NK,NL
+    or W,W
+    jr pl,lev5
+    nop
+    moveq #31,T
+    and X,T
+    move T,X
+    shlq #2,T
+    add RLT,T
+    load (T),O2
+    move R127,W
+    and O2,W
+    shlq #9,O2
+    movei #lev6,Q
+    move TL,NK
+    shrq #25,O2
+    and W,NK
+    jp ne,entry
+    shlq #16,O2
+lev6:
+    moveq #0,O2
+    bset #7,X
+    movei #lev7,Q
+    move BL,W
+    move TL,NK
+    and W,NK
+    jr ne,entry
+    nop
+lev7:
+    movefa aLAST,T
+    cmp QS,T
+    jp mi,levfull
+    nop
+lev4_:
+    jp t,lev4
+    or O,O
+entry:                          ; tile X from the places NK (all: W), its points O2 << 16
+    store NL,(QS)
+    move NK,T
+    addq #4,QS
+    shrq #1,T
+    and W,T
+    sub T,NK                    ; its place
+    shlq #3,NK
+    add F,O2
+    add NK,O2
+    store CH,(QR)
+    store O2,(QR+4)
+    moveq #3,T
+    and LV,T
+    subq #3,T
+    shlq #3,T                   ; less than nothing: to the left
+    move X,W
+    sh T,W
+    move E,O2
+    move MU,NK
+    btst #2,LV
+    jr ne,entry1
+    nop
+    or W,O2
+    jr t,entry2
+    nop
+entry1:
+    or W,NK
+entry2:
+    store O2,(QR+8)
+    store NK,(QR+12)
+    addq #16,QR
+    jump (Q)
+    nop
+levfull:                        ; no room: what this one had is taken back
+    moveq #1,X
+    moveta X,aFULLUP
+    movefa aSETS,W
+    move PS,X
+    subq #4,X
+    sub W,X
+    shrq #2,X
+    moveta X,aSTOP
+    move WRET,QS
+levend:
+    moveq #0,X
+    not X
+    store X,(QS)
+    addq #4,QS
+    movefa aSETS,W
+    sub W,QS
+    shrq #2,QS
+    addq #1,LV
+    moveta LV,aLEVELS
+    movei #VARS+LEV+4,T
+    shlq #2,LV
+    add LV,T
+    store QS,(T)
+    jp t,levels
+    nop
+
+; ---- the first play: squares without points; the 68000 tries each word where it may go
+first:                          ; (the 68000 has made the squares)
+    movei #SQ,Q
+    movefa aMASK,O
+    moveta Q,aCONNQ
+    moveta Q,aFIRSTQ
+    rorq #1,O
+    bset #31,O
+    moveta O,aWANT
+    movei #VARS+P_LIM,W
+    load (W),LIMQ
+    moveq #0,NK
+    jp t,walkfrom
+    moveq #0,E
+    .check VARS
+
+; ==== the starts: what fitline, before_c and starts_c of the engine do, for all lines. The same places, other names
+    .org ST
+HI = STK                ; the rack's letters from the highest: mask, points; the last fits all, and is worth nothing
+DS = STK+72             ; dsum
+KV = STK+104            ; keepval
+EV = STK+136            ; a start's bounds
+ZP = r8
+N = r9
+LN = r10
+PL = r11
+PX = r16
+PB = r17
+PC = r18
+NR = r19
+BK = r20
+P = r21
+B = r22
+WW = r23
+MM = r24
+N2 = r26
+N3 = r27
+KVP = r29
+ANY = r30
+LAST = r5
+SM = r1
+O2_ = r25
+ST0 = r14
+    movei #VARS,Q
+    load (Q+THR),THRESH
+    load (Q+P_LET),PL
+    load (Q+P_CSC),PX
+    load (Q+P_BON),PB
+    load (Q+P_CRS),PC
+    load (Q+P_NR),NR
+    load (Q+P_START),ZP
+    load (Q+P_BKT),BK
+    movei #252,W
+    moveq #0,N
+    sub W,BK
+    move BK,A
+    moveq #0,O
+    not O
+    moveq #16,W
+    add W,W
+    store O,(HID)
+fill:
+    storep O,(A)
+    addq #8,A
+    subq #1,W
+    jr ne,fill
+    nop
+    moveq #0,LN
+line:
+    movei #$F02118,HID
+    move PL,A
+    loadp (A),O
+    addq #8,A
+    or O,O
+    load (HID),T
+    or T,O
+    loadp (A),W
+    or O,O
+    or W,O
+    load (HID),T
+    or T,O
+    jp ne,line1                 ; it has tiles
+    nop
+    move PX,A
+    loadp (A),O
+    addq #8,A
+    or O,O
+    load (HID),T
+    and T,O
+    loadp (A),W
+    or O,O
+    and W,O
+    load (HID),T
+    and T,O
+    not O
+    jp eq,lineend               ; nothing crosses it
+    nop
+; every square: kind (0 shut, 1 a tile, 2 to 4 free: +1 on a DL, +2 on a TL, 5 crossed), word multiplier, points, those across
+line1:
+    movei #SQ,FP
+    moveq #4,ANY
+    move PL,A
+    move PX,Q
+    move PB,LAST
+    move PC,KVP
+fit4:
+    load (A),P
+    addq #4,A
+    load (Q),B
+    addq #4,Q
+    load (LAST),WW
+    addq #4,LAST
+    moveq #4,MM
+fit1:
+    move P,T
+    shrq #24,T
+    jp eq,fitopen
+    moveq #31,W
+    and T,W
+    moveq #1,X
+    shlq #2,W
+    movei #LT,E
+    add W,E
+    btst #7,T
+    jr ne,fittile
+    moveq #0,O
+    load (E),O
+    shrq #27,O
+fittile:
+    store O,(FP+8)
+    jp t,fitnext
+    store X,(FP)
+fitopen:
+    move WW,T
+    move B,W
+    shrq #24,T                  ; the bonus
+    moveq #1,N2                 ; for the word
+    moveq #0,N3                 ; for the letter
+    cmpq #2,T
+    jr hi,fit2
+    subq #1,T
+    addq #1,T
+    jr t,fit3
+    move T,N3
+fit2:
+    move T,N2
+fit3:
+    store N2,(FP+4)
+    shrq #24,W                  ; the word across
+    movei #255,O
+    cmp O,W
+    jr ne,fitcross
+    moveq #2,X
+    add N3,X
+    jp t,fitnext
+    store X,(FP)
+fitcross:
+    movei #VARS+P_MASK,O
+    load (KVP),X
+    load (O),T
+    and T,X
+    jp eq,fitput                ; X 0: shut
+    nop
+    movei #HI,O
+fithi:
+    load (O),T
+    addq #4,O
+    load (O),E
+    addq #4,O
+    and X,T
+    jr eq,fithi
+    nop
+    addq #1,N3
+    mult N3,E
+    add E,W
+    mult N2,W
+    store E,(FP+8)
+    store W,(FP+12)
+    moveq #5,X
+fitput:
+    store X,(FP)
+fitnext:
+    shlq #8,P
+    shlq #8,B
+    shlq #8,WW
+    addq #4,KVP
+    subq #1,MM
+    jp ne,fit1
+    addq #16,FP
+    subq #1,ANY
+    jp ne,fit4
+    nop
+    subq #16,FP
+    moveq #0,X
+    store X,(FP)                ; the wall
+; where a word can start: a square before the end that has a tile or is crossed no farther than the rack reaches, and no tile just before
+    moveq #16,W
+    movei #99,O2                ; how far
+    move O2,N2
+    moveq #0,O                  ; the starts, bit 0 the first
+bef:
+    load (FP),X
+    subq #16,FP
+    cmpq #0,X
+    jr eq,bef2
+    cmpq #1,X
+    jr eq,bef0
+    cmpq #5,X
+    jr eq,bef1
+    cmp N2,O2
+    jr eq,bef3
+    nop
+    jr t,bef3
+    addq #1,O2
+bef0:
+    bclr #0,O                   ; no word starts just after a tile
+bef1:
+    jr t,bef3
+    moveq #0,O2
+bef2:
+    move N2,O2
+bef3:
+    shlq #1,O
+    cmp O2,NR
+    jr mi,bef4
+    nop
+    addq #1,O
+bef4:
+    subq #1,W
+    jp ne,bef
+    nop
+; the bounds of every start's ends: by the points on the line and the highest tiles of the rack on the best letter squares
+    move O,SM
+    moveq #0,ST0
+start1:
+    shrq #1,SM
+    jp cc,startnext
+    move ST0,FP
+    movei #SQ,X
+    shlq #4,FP
+    move NR,KVP
+    add X,FP
+    movei #KV,X
+    shlq #2,KVP
+    movei #DS,MM
+    add X,KVP
+    moveq #0,P
+    move KVP,O2_
+    moveq #0,B
+    moveq #1,WW
+    move MM,N2
+    move MM,N3
+    moveq #0,ANY
+    moveq #0,LAST
+    movei #EV,A
+end1:
+    load (FP),X
+    cmpq #1,X
+    jr ne,end2
+    cmpq #0,X
+    load (FP+8),T
+    moveq #1,ANY
+    jp t,end4
+    add T,P
+end2:
+    jp eq,ended
+    nop
+    movei #KV,T
+    cmp T,KVP
+    jp eq,ended
+    subq #4,KVP
+    load (FP+4),T
+    cmpq #5,X
+    jr ne,end3
+    mult T,WW
+    load (FP+8),T
+    load (FP+12),W
+    moveq #1,ANY
+    add T,P
+    jr t,end4
+    add W,B
+end3:
+    cmpq #2,X
+    jr eq,end4
+    addq #4,MM
+    cmpq #3,X
+    jr eq,end4
+    addq #4,N2
+    addq #4,N3
+end4:
+    movei #$FFFF8300,E          ; -32000: no word ends here
+    cmpq #0,ANY
+    jp eq,end5
+    cmp KVP,O2_
+    jp eq,end5
+    nop
+    load (FP+16),X
+    cmpq #1,X
+    jr eq,end5
+    nop
+    load (MM),E
+    load (N2),T
+    load (N3),W
+    add T,E
+    add W,E
+    add P,E
+    mult WW,E
+    load (KVP),W
+    add B,E
+    shlq #3,E
+    add W,E
+    move A,LAST
+end5:
+    store E,(A)
+    addq #4,A
+    jp t,end1
+    addq #16,FP
+ended:                          ; the best from every square on
+    cmpq #0,LAST
+    jp eq,startnext
+    nop
+    movei #EV,A
+    move LAST,T
+    movei #$FFFF8300,E
+    sub A,T
+    shrq #1,T                   ; 2 x squares after the first
+    move ST0,X
+    add X,X
+    move ZP,W
+    add X,W
+    add T,W
+    shrq #1,T
+    add ST0,T                   ; the last
+best1:
+    load (LAST),X
+    cmp X,E
+    jr pl,best2
+    nop
+    move X,E
+best2:
+    storew E,(W)
+    subq #4,LAST
+    subq #2,W
+    cmp A,LAST
+    jr pl,best1
+    nop
+    cmp E,THRESH
+    jp pl,startnext
+    move LN,X                   ; its place, the next of its bucket, its last square and its direction
+    shlq #28,X
+    move LN,W
+    shrq #24,X
+    shrq #4,W
+    or ST0,X
+    shlq #8,T
+    shlq #8,X
+    or W,T
+    moveq #30,W
+    add ZP,W
+    movei #MAXSTART,O
+    addq #2,W
+    cmp O,N
+    storew T,(W)
+    jp eq,over
+    subq #2,W
+    move E,T
+    sharq #4,T
+    addq #32,T
+    addq #32,T
+    jr pl,buck1
+    nop
+    moveq #0,T
+buck1:
+    movei #255,O
+    cmp T,O
+    jr pl,buck2
+    nop
+    move O,T
+buck2:
+    add BK,T
+    loadb (T),O
+    storeb N,(T)
+    or O,X
+    addq #1,N
+    storew X,(W)
+    addq #32,ZP
+    jr t,startnext
+    addq #2,ZP
+over:                           ; no room to queue it: the 68000 walks it at once
+    storew X,(W)
+    movei #VARS+M_Z,X
+    store ZP,(X)
+    moveq #3,NK
+    movei #startnext,WRET
+    jp t,call
+    nop
+startnext:
+    addq #1,ST0
+    cmpq #0,SM
+    jp ne,start1
+    nop
+lineend:
+    addq #1,LN
+    addq #16,PL
+    addq #16,PX
+    addq #16,PB
+    addq #32,PC
+    cmpq #15,LN
+    jr ne,line2
+    addq #32,PC
+    addq #16,PL                 ; the 16th line is a wall; the squares' bonuses begin again
+    addq #16,PX
+    addq #1,LN
+    addq #32,PC
+    movei #240,W
+    addq #32,PC
+    sub W,PB
+line2:
+    movei #31,W
+    cmp W,LN
+    jp ne,line
+    nop
+    movei #$F02118,HID
+    jp t,Begin2
+    nop
+    .check ST+$400
