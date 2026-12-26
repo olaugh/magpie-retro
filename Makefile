@@ -634,7 +634,7 @@ batch-timing-noshadow: build/batch-nwl23-timing-noshadow/test_batch
 #
 
 # Debug compiler flags - adds -g for DWARF debug info
-DEBUG_CFLAGS = -m68000 -Wall -O2 -fno-late-combine-instructions -g -fno-builtin -fshort-enums
+DEBUG_CFLAGS = -m68000 -Wall -O2 $(LATE) -g -fno-builtin -fshort-enums
 DEBUG_CFLAGS += -I$(INC_DIR)
 DEBUG_CFLAGS += -nostdlib -ffreestanding
 
