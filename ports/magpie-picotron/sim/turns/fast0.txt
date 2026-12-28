@@ -1,0 +1,15 @@
+[004] mem 28641529.0
+[004] ENOPRTT cross 0.34 fr  search 3.77 fr = 0.06s  anchors 20/96  best 62 eq 62000
+[004] ACEIIIO cross 0.31 fr  search 2.51 fr = 0.04s  anchors 42/54  best nil eq 2353
+[004] AEEHITT cross 0.17 fr  search 7.68 fr = 0.13s  anchors 27/67  best 62 eq 62000
+[004] ADEGINS cross 0.27 fr  search 9.54 fr = 0.16s  anchors 21/74  best 76 eq 76000
+[004] AANPTTY cross 0.30 fr  search 2.99 fr = 0.05s  anchors 42/70  best 28 eq 24398
+[004] CEGHSUW cross 0.47 fr  search 5.56 fr = 0.09s  anchors 66/103  best 37 eq 37630
+[004] EEGLNRT cross 0.28 fr  search 6.23 fr = 0.10s  anchors 18/83  best 60 eq 60000
+[004] AIILRTZ cross 0.40 fr  search 8.20 fr = 0.14s  anchors 46/77  best 35 eq 36589
+[004] AEEILOR cross 0.28 fr  search 10.30 fr = 0.17s  anchors 32/96  best 49 eq 53015
+[004] DEGMOOO cross 0.45 fr  search 5.29 fr = 0.09s  anchors 47/98  best 29 eq 22260
+[004] ABCEINN cross 0.31 fr  search 9.78 fr = 0.16s  anchors 61/102  best 31 eq 30756
+[004] AFIINSU cross 0.21 fr  search 10.11 fr = 0.17s  anchors 58/77  best 31 eq 28708
+[004] total 85.8 frames = 1.43s; wall 2s; mem 28609593.0
+[004] DONE

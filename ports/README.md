@@ -11,6 +11,7 @@ Every port, side by side, because they share code by relative path. `common/` ho
 | `magpie-tg16`, `magpie-neogeo`, `magpie-jaguar` | TurboGrafx-16, Neo Geo, Jaguar | plays, robot tested |
 | `magpie-n64`, `magpie-psx`, `magpie-gamecube` | Nintendo 64, PlayStation, GameCube | plays, robot tested |
 | `magpie-nes` | NES | plays; needs adapting to the present `common/` |
+| `magpie-picotron` | Picotron (fantasy workstation), in Lua | plays, robot tested in headless Picotron |
 | `magpie-psp` | PSP | trial |
 | `magpie-wii`, `magpie-lynx` | Wii, Atari Lynx | in progress: `STATUS.md` in each |
 | `magpie-sms` | Master System, Game Gear | screens only |
