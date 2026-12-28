@@ -1,0 +1,15 @@
+[004] mem 28641529.0
+[004] ??ENPTT cross 0.34 fr  search 20.05 fr = 0.33s  anchors 59/114  best 71 eq 71000
+[004] ??ACEII cross 0.31 fr  search 6.73 fr = 0.11s  anchors 26/73  best 77 eq 77000
+[004] ??AEITT cross 0.17 fr  search 102.24 fr = 1.70s  anchors 9/70  best 76 eq 76000
+[004] ??ADEIN cross 0.27 fr  search 217.77 fr = 3.63s  anchors 20/78  best 77 eq 77000
+[004] ??ANPTY cross 0.30 fr  search 33.01 fr = 0.55s  anchors 45/90  best 76 eq 76000
+[004] ??CEGHS cross 0.47 fr  search 48.04 fr = 0.80s  anchors 90/110  best 19 eq 70090
+[004] ??EGLRT cross 0.28 fr  search 125.49 fr = 2.09s  anchors 26/96  best 74 eq 74000
+[004] ??AIIRZ cross 0.40 fr  search 145.75 fr = 2.43s  anchors 78/89  best 80 eq 80000
+[004] ??AEIOR cross 0.28 fr  search 85.80 fr = 1.43s  anchors 7/107  best 49 eq 91558
+[004] ??DEGOO cross 0.45 fr  search 65.37 fr = 1.09s  anchors 21/111  best 82 eq 82000
+[004] ??ACENN cross 0.31 fr  search 24.06 fr = 0.40s  anchors 2/111  best 131 eq 131000
+[004] ??FINSU cross 0.21 fr  search 63.98 fr = 1.07s  anchors 11/79  best 95 eq 95000
+[004] total 942.1 frames = 15.70s; wall 16s; mem 28610121.0
+[004] DONE

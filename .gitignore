@@ -77,3 +77,5 @@ docs/disassembly/
 *.wmp
 !/data/**
 __pycache__/
+# Picotron carts: made by tools/mkcart.sh, not kept in Git
+/ports/magpie-picotron/carts/

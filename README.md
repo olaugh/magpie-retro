@@ -38,6 +38,7 @@ Not every port has every feature.
 | Atari ST and Falcon, Amiga | [`magpie-68k`](ports/magpie-68k) | playable |
 | Wii | [`magpie-wii`](ports/magpie-wii) | in progress |
 | Atari Lynx | [`magpie-lynx`](ports/magpie-lynx) | in progress, not playable yet |
+| Picotron | [`magpie-picotron`](ports/magpie-picotron) | playable in Picotron |
 | PSP | [`magpie-psp`](ports/magpie-psp) | trial |
 | Master System, Game Gear | [`magpie-sms`](ports/magpie-sms) | screens only |
 | TI-Nspire CX II | [`magpie-nspire`](ports/magpie-nspire) | parked |

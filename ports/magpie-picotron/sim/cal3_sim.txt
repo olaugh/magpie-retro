@@ -1,0 +1,33 @@
+C3 base|2.500
+C3 gei|3.500
+C3 lei|3.500
+C3 testset|4.000
+C3 testset2|3.500
+C3 test and|4.500
+C3 mod|3.500
+C3 idiv|3.500
+C3 subk|3.000
+C3 bork|3.000
+C3 getfield|4.500
+C3 base t|3.500
+C3 bool val|4.500
+C3 bool val2|4.000
+C3 eq taken|4.000
+C3 lt nt|4.000
+C3 for3|8.000
+C3 for0|5.000
+C3 ipairs3|10.501
+C3 ipairs1|8.500
+C3 vararg|7.500
+C3 call|6.500
+C3 unm i|3.000
+C3 not|3.500
+C3 shl|3.000
+C3 inv|3.500
+C3 mixed|3.500
+C3 float add|3.000
+C3 float mul|3.500
+C3 settbl|4.501
+C3 seti|4.501
+C3 setnew|7.000
+C3 tbl0|4.000
