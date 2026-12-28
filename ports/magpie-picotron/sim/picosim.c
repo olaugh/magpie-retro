@@ -57,5 +57,5 @@ int main(int c,char**v){int a=1;const char*only=0;while(a<c&&v[a][0]=='-'){if(v[
  luaL_newmetatable(L,"ud");lua_pushcfunction(L,ud_index);lua_setfield(L,-2,"__index");lua_pushcfunction(L,ud_newindex);lua_setfield(L,-2,"__newindex");lua_pushcfunction(L,ud_len);lua_setfield(L,-2,"__len");lua_newtable(L);luaL_setfuncs(L,M,0);lua_setfield(L,-2,"m");
  luaL_dostring(L,"max=math.max min=math.min abs=math.abs add=table.insert deli=table.remove ord=string.byte sub=string.sub tostr=tostring");
  memcpy(pico_w,WEIGHTS,sizeof WEIGHTS);
- lua_newtable(L);for(int i=a+1;i<c;i++){lua_pushstring(L,v[i]);lua_rawseti(L,-2,i-a);}lua_setglobal(L,"arg");
+ lua_newtable(L);lua_pushstring(L,v[a]);lua_rawseti(L,-2,0);for(int i=a+1;i<c;i++){lua_pushstring(L,v[i]);lua_rawseti(L,-2,i-a);}lua_setglobal(L,"arg");
  pico_cost=0;if(luaL_dofile(L,v[a])){fprintf(stderr,"*runtime error\n%s\n",lua_tostring(L,-1));return 1;}return 0;}
