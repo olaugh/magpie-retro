@@ -22,11 +22,11 @@ cp "$MAG/data/lexica/$LEX.kwg" "$B/kwg.bin"
 echo "mount / $H/drive" > "$H/picotron_config.txt"
 cp "$B"/{kwg,m,su,lvr,rtc,rts,ut}.bin "$H/drive/"
 python3 "$HERE/tools/headless.py" 120 "$PT" -home "$H" -x "$HERE/tools/pack.lua"
-for f in main engine pat rules ui game; do cp "$HERE/game/$f.lua" "$G/"; done
+for f in main engine pat rules sim endgame ui game; do cp "$HERE/game/$f.lua" "$G/"; done
 cp "$B/patdata.lua" "$G/patdata.lua"
 cat > "$H/build.lua" <<'E'
 mkdir("/magpie.p64") mkdir("/magpie.p64/data")
-for f in all{"main","patdata","engine","pat","rules","ui","game"} do cp("/game/"..f..".lua","/magpie.p64/"..f..".lua") end
+for f in all{"main","patdata","engine","pat","rules","sim","endgame","ui","game"} do cp("/game/"..f..".lua","/magpie.p64/"..f..".lua") end
 for f in all(ls("/game/data")) do cp("/game/data/"..f,"/magpie.p64/data/"..f) end
 for i=1,60 do flip() end
 for f in all(ls("/magpie.p64")) do printh(f) end printh("DONE") exit()

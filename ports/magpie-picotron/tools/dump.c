@@ -40,7 +40,7 @@ int main(int c, char **v) {
   wr("ut", u, 2 * m);
   fprintf(stderr, "leaves %ld of %ld ranks, utility %d..%d, max bag %d\n", real, n, lo, hi, p->utility_max_bag);
   if (lo < -32768 || hi > 32767) return 1;
-  printf("-- made by tools/dump.c from %s\nLEX=\"%s\"\nPAT={utilbag=%d,opening={", lex, lex, p->utility_max_bag);
+  printf("-- made by tools/dump.c from %s\nLEX=\"%s\"\nPAT={exact=%s,utilbag=%d,opening={", lex, lex, p->exact_fresh_runs ? "true" : "false", p->utility_max_bag);
   for (int t = 1; t <= 7; t++) printf("%d,", p->opening_tiles[t]);
   printf("},scale={%g,%g,%g},hf={[0]=", p->stage_scale[0], p->stage_scale[1], p->stage_scale[2]);
   for (int l = 0; l < 27; l++) printf("%d,", p->hook_flex[l]);

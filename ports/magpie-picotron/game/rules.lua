@@ -96,10 +96,30 @@ function commit(g,m)
 function boardat(g,n) local B={} for i=0,224 do B[i]=0 end
  for i=1,n-1 do local h=g.hist[i] if h.kind=="play" then local m=h.m local st=m.d==0 and 1 or 15 for j=0,m.len-1 do if m.t[j]~=0 then B[m.r*15+m.c+j*st]=m.t[j] end end end end
  return B end
+-- seconds to spend on this turn: an even share of the clock, keeping some for the endgame
+function allot(g,p) local c=g.timed and g.clock[p] or NOCLOCK
+ local bag=#g.bag
+ if bag==0 then return g.timed and min(ENDMAX,c*.4) or NOCLOCK end
+ if not g.timed then return NOCLOCK end
+ local keep=min(ENDMAX,g.start*.12)
+ return max(0,min(TURNMAX,1.4*(c-keep)/((bag+7)/9.5+1))) end
+NOCLOCK=30 TURNMAX=120 ENDMAX=90
 -- what the computer plays; runs inside a coroutine
+-- E.now: seconds; E.sim, E.eg: the 2-ply sim and the endgame solver, either may be missing
 function choose(E,g,want)
- local p=g.turn local X,V=E.crosses(g.B)
- local L=E.search(g.B,X,V,g.R[p],#g.bag,value(g.R[3-p]),g.score[p]-g.score[3-p],want)
+ local p=g.turn local t0,secs=E.now and E.now() or 0,allot(g,p) E.progress=0 E.how="static"
+ local function over() local t=E.now()-t0 E.progress=t/secs return t>=secs end
+ local X,V=E.crosses(g.B) local bag,lead=#g.bag,g.score[p]-g.score[3-p]
+ local sim=E.sim and bag>0 and secs>=2
+ local L=E.search(g.B,X,V,g.R[p],bag,value(g.R[3-p]),lead,sim and max(want or 1,E.sim.max) or want)
+ for i=1,#L do L[i].keep=E.kept(L[i]) end
+ if sim then L=E.sim.run(g.B,g.R[p],bag,lead,L,g.rng2 or g.rng,over) if E.sim.its>0 then E.how="sim" end
+ elseif E.eg and bag==0 and secs>=1 and not L[1].pass then
+  local m,v,d,ok=E.eg.solve(g.B,X,V,g.R[p],g.R[3-p],over) E.how=ok and "solved" or "endgame"
+  if not m then m={pass=true,eq=L[1].eq,score=0} end
+  local j for i=1,#L do local a=L[i] if a.r==m.r and a.c==m.c and a.d==m.d and a.len==m.len and not a.pass and not m.pass then local same=true for k=0,a.len-1 do if a.t[k]~=m.t[k] then same=false end end if same then j=i end end end
+  if j then m=table.remove(L,j) else m.eq=E.rate(m) m.keep=E.kept(m) end table.insert(L,1,m) end
+ for i=(want or 1)+1,#L do L[i]=nil end
  local m=L[1]
- if m.ex then local k=E.kept(m) m.give={} for l=0,26 do m.give[l]=g.R[p][l]-k[l] end end
+ if m.ex then local k=m.keep m.give={} for l=0,26 do m.give[l]=g.R[p][l]-k[l] end end
  return m,L end

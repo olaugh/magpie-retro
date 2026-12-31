@@ -123,8 +123,10 @@ function make_engine(K,LV,M,SU,RTC,RTS,UT)
   -- plays so far, best first; be: equity to beat, bl: the same less what the line can still gain
   local TOP={}
   local pen0=usepat and P.pre+P.util(0,0) or 0
-  local be,bl,gain=-2e9,-2e9,0
+  local slack,skip=E.slack or 0,E.skip
+  local be,bl,gain=-2e9,-2e9,-slack
   if bag>=7 then be=xbe+pen0 TOP[1]={eq=be,score=0,ex=true,idx=xi} if want>1 then be=-2e9 end bl=be end
+  if E.seed and E.seed.eq>be then be=E.seed.eq bl=be+slack TOP[1]=E.seed end
   local W={}           -- strip being built, by column
   local LINEB=0         -- most PAT can be on this line
   local L,XS,XV,lm,wm={},{},{},{},{}
@@ -368,7 +370,7 @@ function make_engine(K,LV,M,SU,RTC,RTS,UT)
    local any=empty and rw==7
    local o,s=rw*15,1 if dr==1 then o,s=rw,15 end
    if not any and not empty then local xv=V[dr] for i=0,14 do local q=o+i*s if B[q]~=0 or xv[q]>=0 then any=true break end end end
-   if any then setline(dr,rw)
+   if any and not (skip and skip[dr*15+rw]) then setline(dr,rw)
     lastanc=-1
     for i=0,14 do
      local isa
@@ -387,7 +389,7 @@ function make_engine(K,LV,M,SU,RTC,RTS,UT)
   local done=0
   E.anchors=#A
   for i=1,#A do local a=A[i]
-   if a[1]+um<be then break end
+   if a[1]+um<be+slack then break end
    E.done=i-1
    setline(a[2],a[3]) anc,lastanc=a[4],a[5] prep()
    if usepat then LINEB=P.bound[dir][row] gain=LINEB end bl=be-gain

@@ -2,7 +2,7 @@
 
 <img src="pictures/your-turn.png" width="480" alt="MAGPIE on Picotron: your turn">
 
-A Lua port of MAGPIE's static player for [Picotron](https://www.lexaloffle.com/picotron.php), Lexaloffle's fantasy workstation. Play against MAGPIE or watch it play itself, with clocks and a review of each turn afterwards.
+A Lua port of MAGPIE for [Picotron](https://www.lexaloffle.com/picotron.php), Lexaloffle's fantasy workstation. Play against MAGPIE or watch it play itself, with clocks and a review of each turn afterwards.
 
 ## Carts
 
@@ -18,7 +18,7 @@ Copy a cart into Picotron's drive (on macOS `~/Library/Application Support/Picot
 - `game/rules.lua`: the game without drawing; `game/ui.lua` drawing; `game/game.lua` menu, input, clocks, review; `game/main.lua` the cart's entry
 - data, in the cart: `kwg`, `m` (letters below each node), `su` (letters anywhere below), `lvr` (leaves by rank), `rtc`/`rts` (PAT run tables), `ut` (utility), and `patdata.lua` (PAT weights, made by `tools/dump.c`)
 
-Clocks add up whole seconds of `stat(86)`, because `time()` runs slow when frames overrun. The search runs in a coroutine and yields on `stat(1)`. Overtime costs 10 points for each minute begun. Six scoreless turns end the game. The bag-empty endgame is greedy.
+Clocks add up whole seconds of `stat(86)`, because `time()` runs slow when frames overrun. The search runs in a coroutine and yields on `stat(1)`. Overtime costs 10 points for each minute begun. Six scoreless turns end the game. When the clock allows, MAGPIE runs two-ply simulations (`game/sim.lua`) and solves endgames (`game/endgame.lua`).
 
 Each lexicon saves its game separately: NWL23 in `/appdata/magpie.pod`, others in `/appdata/magpie_<lexicon>.pod`.
 

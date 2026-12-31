@@ -1,6 +1,7 @@
 -- menu, turns, input and review
 local E
-local SAVE=LEX=="NWL23" and "/appdata/magpie.pod" or "/appdata/magpie_"..LEX..".pod"
+LEX=LEX or "NWL23"
+local SAVE=LEX=="NWL23" and "/appdata/magpie.pod" or "/appdata/magpie_"..LEX:lower()..".pod"
 local opt={mode=1,mins=25,check=1,order=1}
 local MODES={"YOU AND MAGPIE","MAGPIE AND MAGPIE"}
 local MINS={5,10,25,0}
@@ -169,7 +170,7 @@ function paint()
  else history() end
  -- the line of the moment
  if msg then print(msg,L0,201,msgbad and 50 or 43)
- elseif mode=="think" and E.anchors and E.done then rectfill(L0,203,R0,206,33) local w=(R0-L0)*(result and 1 or E.done/max(1,E.anchors)) if w>=1 then rectfill(L0,203,L0+w,206,44) end
+ elseif mode=="think" and E.progress then rectfill(L0,203,R0,206,33) local w=(R0-L0)*min(1,result and 1 or E.progress) if w>=1 then rectfill(L0,203,L0+w,206,44) end
  elseif next(N) and mode~="review" then local m=makeplay(g,N) if m then local x=print(coord(m).." ",L0,201,44) wordprint(playtext(g.B,m),L0+tw(coord(m).." "),201,44,43) rprint(m.score.." points",R0,201,44) end
  end
  rack(mode=="exch")
@@ -246,14 +247,14 @@ local pct
 local function runco() limit=dirty and .45 or .8
  repeat local ok,err=coresume(co) if not ok then local e=tostr(err) co=nil printh("error "..e) say("ERROR "..sub(e,1,60),true) return end until stat(1)>limit or costatus(co)=="dead"
  if costatus(co)=="dead" then co=nil dirty=true return true end
- if mode=="think" then local q=(E.done or 0)*20\max(1,E.anchors or 1) if q~=pct then pct=q dirty=true end end end
+ if mode=="think" then local q=(E.progress or 0)*40\1 if q~=pct then pct=q dirty=true end end end
 local function clocks() local t=flr(stat(86)) local n=t-now now=t
  -- whole seconds, each charged to whoever is on turn; a long gap means the machine slept
  if n>0 and n<10 and g and g.timed and not g.over and (mode=="play" or mode=="exch" or mode=="blank" or mode=="think" or mode=="leave") then g.clock[g.turn]=g.clock[g.turn]-n dirty=true end end
 function _init() window{pauseable=false,background_updates=true} setpal() now=flr(stat(86)) end
 function load_all()
  local D={} for f in all{"kwg","m","su","lvr","rtc","rts","ut"} do D[f]=fetch("data/"..f..".pod") if not D[f] then return f end end
- E=make_engine(D.kwg,D.lvr,D.m,D.su,D.rtc,D.rts,D.ut) E.tick=tick E.pat.tick=tick ENGINE=E
+ E=make_engine(D.kwg,D.lvr,D.m,D.su,D.rtc,D.rts,D.ut) E.tick=tick E.pat.tick=tick E.now=function() return stat(86) end E.mem=function() return stat(0) end E.sim=make_sim(E) E.eg=make_endgame(E,D.kwg,D.m) ENGINE=E
  local s=fetch(SAVE) if s and s.opt then for k,v in pairs(s.opt) do opt[k]=v end saved=s.game end
  menu() end
 function _update()
@@ -263,9 +264,9 @@ function _update()
  if mode=="first" and opt.mode==2 then wait=wait-1 if wait<=0 then nextturn() end
  elseif mode=="think" and co then if runco() and result then
    if opt.mode==2 then mode="show" wait=SHOWWAIT or 150 if not result.pass and not result.ex then local m=result local st=m.d==0 and 1 or 15 for i=0,m.len-1 do if m.t[i]~=0 then N[m.r*15+m.c+i*st]=m.t[i] end end end
-    if list then for i=1,#list do local a=list[i] a.keep=E.kept(a) a.mine=i==1 if a.ex then a.give={} for l=0,26 do a.give[l]=g.R[g.turn][l]-a.keep[l] end end end end
+    if list then for i=1,#list do local a=list[i] a.mine=i==1 if a.ex then a.give={} for l=0,26 do a.give[l]=g.R[g.turn][l]-a.keep[l] end end end end
     local u={} for sq,t in pairs(N) do for i=1,#slot do if not slot[i].sq and slot[i].l==(t>127 and 0 or t) then slot[i].sq=sq break end end end
-   else local m=result commit(g,m) nextturn() persist() end end
+   else local m=result m.keep=nil commit(g,m) nextturn() persist() end end
  elseif mode=="review" and co then runco()
  elseif mode=="show" and not paused then wait=wait-1 if wait<=0 then commit(g,result) N={} nextturn() end end end
 function _draw() if dirty then dirty=false paint() end end

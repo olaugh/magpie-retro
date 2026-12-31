@@ -12,6 +12,7 @@ function make_pat(K,M,RTC,RTS,UT,cross)
  local WH={[5]=w.dd_hook_only or 0,[6]=w.w9_hook_only or 0}
  local WS={[5]=w.dd_tiles_saved or 0,[6]=w.w9_tiles_saved or 0}
  local HF,VAL,LM,WM=PAT.hf,VAL,LM,WM
+ local XR=PAT.exact      -- runs a play makes: look up what extends them, or go by the end letter
  local TRIV=0x7ffffff
  -- units, fixed by the board
  local UQ,UH,UG,UL,UP,ULO,UHI,LU,TRI,TRQ,WIN,SQ={},{},{},{},{},{},{},{},{},{},{},{}
@@ -41,15 +42,15 @@ function make_pat(K,M,RTC,RTS,UT,cross)
  local groot=K[1]&0x3fffff
  -- unseen tiles that could extend an old run towards the premium
  local function runflex(q,n,side)
-  if FR[q] then return HF[LE[q]&31] end
-  for i=1,n-1 do if FR[q+i*side] then return HF[LE[q]&31] end end
-  local t=RF[side>0 and 2 or 1] local f=t[q]
+  local new=FR[q] for i=1,n-1 do new=new or FR[q+i*side] end
+  if new and not XR then return HF[LE[q]&31] end
+  local t=RF[side>0 and 2 or 1] local f=not new and t[q]
   if f then return f end
   local nd,a=groot,side>0 and q+n-1 or q
   for i=0,n-1 do nd=step(nd,LE[a-i]&31) end
   if side<0 then nd=step(nd,0) end
   f=nd~=0 and flex(M[nd]) or 0
-  t[q]=f return f
+  if not new then t[q]=f end return f
  end
  local lost        -- table of losses while loading, else nil
  local xlo,xhi
@@ -166,6 +167,7 @@ function make_pat(K,M,RTC,RTS,UT,cross)
   local b=ubag-pl if b<0 then b=0 elseif b>PAT.utilbag then b=PAT.utilbag end
   local m=ubase+sc if m<-600 then m=-600 elseif m>600 then m=600 end
   return UT[b*1201+m+600] end
+ function P.utilat(b,m) if b>PAT.utilbag then b=PAT.utilbag end if m<-600 then m=-600 elseif m>600 then m=600 end return UT[b*1201+m+600] end
  -- largest utility of a play of pl tiles scoring up to mx
  function P.utilmax(pl,mx)
   local b=ubag-pl if b<0 then b=0 elseif b>PAT.utilbag then b=PAT.utilbag end
